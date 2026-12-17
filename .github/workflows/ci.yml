@@ -23,6 +23,7 @@ jobs:
           base: HEAD~1
           reviewers: gemini
           fail-on: ""
+          inline: "false"
         env:
           GEMINI_API_KEY: ""
         continue-on-error: true

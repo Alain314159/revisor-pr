@@ -80,6 +80,23 @@ findings stay `uncertain`. Recommended: two different model families.
 5. **Output**: `revisor-pr.json`, job summary, and `findings` /
    `blocking` outputs. The job fails on blocking severities per
    `fail-on` (empty = report only).
+6. **PR publishing** (on `pull_request` events, opt out with
+   `inline: "false"`, needs `permissions: pull-requests: write`):
+   **one single review** per run with the inline comments,
+   deduplicated across runs by fingerprint (already posted = never
+   repeated, even if resolved), plus a **sticky summary** edited in
+   place instead of stacking comments. Anti-noise: **at most 10
+   findings** published (`max-findings`, hard cap 10); the rest only
+   count in the summary, while blocking is decided on all of them.
+   Findings outside the diff go to the summary only. **Applicable
+   suggestions** ("Apply suggestion" button) are posted only when
+   they validate cleanly: full range inside the diff and the file,
+   different from the original, no code fences and, for Python, the
+   file still compiles after applying. On the next run, **reactions**
+   (👎 = likely false positive) and **resolved threads** on its own
+   comments are summarized as learnings into the review package.
+   Fork PR tokens are read-only: nothing is posted and the reason
+   lands in the JSON without masking the verdict.
 
 Optional layers when installed on the runner: `ast-grep` and
 detection of `index.scip` (scip-typescript), Volar, and Kotlin LSP.

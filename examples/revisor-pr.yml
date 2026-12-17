@@ -6,6 +6,7 @@ on:
   pull_request:
 permissions:
   contents: read
+  pull-requests: write  # inline + resumen sticky
 jobs:
   review:
     runs-on: ubuntu-latest

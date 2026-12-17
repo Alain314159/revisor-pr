@@ -68,7 +68,9 @@ def added_lines(repo, base, head):
     diff = git(repo, "diff", "-U0", f"{base}...{head}")
     result, cur, new_line = {}, None, None
     for line in diff.splitlines():
-        if line.startswith("+++ b/"):
+        if line.startswith("diff --git"):
+            cur, new_line = None, None
+        elif line.startswith("+++ b/"):
             cur = line[6:]
             result.setdefault(cur, [])
         elif line.startswith("@@"):
@@ -218,11 +220,12 @@ Reglas duras:
 - Nada de estilo, nombres, preferencias ni "podria mejorar". Si no hay escenario de fallo concreto, no es hallazgo.
 - No inventes lineas, simbolos ni comportamiento fuera del paquete. Si el paquete no basta para afirmar, baja la confianza o no lo reportes.
 - Aplica el checklist de bordes punto por punto y revisa CADA archivo cambiado contra el; la mayoria de errores reales viven ahi, no en el camino feliz. Un cambio no trivial casi siempre tiene al menos un borde: si devuelves cero hallazgos, que sea tras comprobar los 10 puntos en cada archivo.
-- Maximo 8 hallazgos, ordenados por gravedad. P1 = rompe funcion/datos o deja al usuario sin salida; P2 = fallo real en borde plausible o test que no prueba lo que dice; P3 = menor.
+- Maximo 8 hallazgos, ordenados por gravedad.
+- "suggestion": SOLO si el arreglo es reemplazar exactamente las lineas line..end_line por codigo concreto y completo (con su indentacion, sin vallas ``` ni explicaciones); si el arreglo es mas amplio o dudoso, deja "suggestion":"" y end_line=line. Una sugerencia que no aplica limpio se descarta. P1 = rompe funcion/datos o deja al usuario sin salida; P2 = fallo real en borde plausible o test que no prueba lo que dice; P3 = menor.
 - Autoauditoria silenciosa: antes de responder, intenta refutar cada hallazgo con el codigo del paquete; borra el que no sobreviva.
 
 Responde SOLO JSON valido, sin markdown, con esta forma exacta:
-{"findings":[{"file":"ruta","line":123,"severity":"P1|P2|P3","title":"corto","scenario":"pasos concretos que fallan","evidence":"cita o hecho del codigo","fix":"arreglo","check":"como se comprueba","confidence":0.0}]}
+{"findings":[{"file":"ruta","line":123,"end_line":123,"severity":"P1|P2|P3","title":"corto","scenario":"pasos concretos que fallan","evidence":"cita o hecho del codigo","fix":"arreglo","check":"como se comprueba","suggestion":"","confidence":0.0}]}
 Sin hallazgos: {"findings":[]}
 
 """
@@ -278,6 +281,9 @@ def dedup(findings):
                 if f["severity"] < g["severity"]:
                     g["severity"] = f["severity"]
                 g["confidence"] = max(g["confidence"], f["confidence"])
+                if not g.get("suggestion") and f.get("suggestion"):
+                    g["suggestion"] = f["suggestion"]
+                    g["end_line"] = f.get("end_line", g.get("end_line"))
                 merged = True
                 break
         if not merged:
@@ -302,7 +308,14 @@ def valid_finding(f, files):
     if not any(str(f["file"]) == x or base == os.path.basename(x)
                for x in files):
         return None
-    return {"file": str(f["file"]), "line": line,
+    try:
+        end_line = int(f.get("end_line") or line)
+    except (TypeError, ValueError):
+        end_line = line
+    if end_line < line:
+        end_line = line
+    return {"file": str(f["file"]), "line": line, "end_line": end_line,
+            "suggestion": str(f.get("suggestion") or "")[:4000],
             "severity": f["severity"], "title": str(f["title"])[:200],
             "scenario": str(f["scenario"])[:1200],
             "evidence": str(f.get("evidence", ""))[:600],
@@ -311,3 +324,90 @@ def valid_finding(f, files):
             "confidence": max(0.0, min(1.0, conf))}
 
 
+
+
+def parse_commentable(diff):
+    """{archivo: {lineas RIGHT presentes en el diff}}.
+
+    GitHub solo acepta comentarios inline en lineas del diff
+    (anadidas o de contexto); fuera de ahi devuelve 422.
+    """
+    result, cur, new_line = {}, None, None
+    for line in diff.splitlines():
+        if line.startswith("diff --git"):
+            cur, new_line = None, None
+        elif line.startswith("+++ b/"):
+            cur = line[6:]
+            result.setdefault(cur, set())
+        elif line.startswith("@@"):
+            m = re.search(r"\+(\d+)", line)
+            new_line = int(m.group(1)) if m else None
+        elif cur is not None and new_line is not None:
+            if line.startswith("+") and not line.startswith("+++"):
+                result[cur].add(new_line)
+                new_line += 1
+            elif line.startswith("-") and not line.startswith("---"):
+                pass
+            elif not line.startswith("\\"):
+                result[cur].add(new_line)
+                new_line += 1
+    return {k: v for k, v in result.items() if v}
+
+
+def commentable_lines(repo, base, head):
+    return parse_commentable(git(repo, "diff", "-U3", f"{base}...{head}"))
+
+
+def cap_findings(findings, max_findings=10):
+    """Anti-ruido: tope duro de 10, por severidad y confianza.
+
+    Devuelve (publicados, omitidos). El tope no sube aunque la
+    configuracion pida mas.
+    """
+    cap = max(1, min(10, int(max_findings)))
+    ordered = sorted(findings,
+                     key=lambda f: (f["severity"], -f["confidence"]))
+    return ordered[:cap], max(0, len(ordered) - cap)
+
+
+def validate_suggestion(finding, file_text, commentable):
+    """(ok, motivo). Solo se publica si aplica limpio:
+
+    rango completo dentro del diff y del archivo, texto distinto del
+    original, sin vallas que rompan el bloque, tamano acotado y, en
+    Python, el archivo sigue compilando tras aplicar el reemplazo
+    (si el original compilaba).
+    """
+    suggestion = finding.get("suggestion") or ""
+    if not suggestion.strip():
+        return False, "sin sugerencia"
+    if "```" in suggestion:
+        return False, "contiene vallas de codigo"
+    line = int(finding["line"])
+    end = int(finding.get("end_line") or line)
+    if end < line or end - line + 1 > 20:
+        return False, "rango invalido o demasiado grande"
+    if len(suggestion.splitlines()) > 40:
+        return False, "sugerencia demasiado larga"
+    lines = (file_text or "").splitlines()
+    if line < 1 or end > len(lines):
+        return False, "rango fuera del archivo en head"
+    if not all(n in (commentable or set()) for n in range(line, end + 1)):
+        return False, "rango fuera del diff"
+    original = "\n".join(lines[line - 1:end])
+    if suggestion.strip("\n") == original:
+        return False, "identica al original"
+    if str(finding.get("file", "")).endswith(".py"):
+        try:
+            compile(file_text, finding["file"], "exec")
+        except SyntaxError:
+            pass  # el original ya no compilaba: no es culpa suya
+        else:
+            patched = "\n".join(lines[:line - 1]
+                                 + suggestion.strip("\n").splitlines()
+                                 + lines[end:])
+            try:
+                compile(patched, finding["file"], "exec")
+            except SyntaxError:
+                return False, "rompe la sintaxis Python"
+    return True, "aplica limpio"

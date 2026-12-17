@@ -28,6 +28,9 @@ comprobarlo.
     GLM_API_KEY: ${{ secrets.GLM_API_KEY }}
 ```
 
+El workflow necesita `permissions: pull-requests: write` para
+publicar en el PR (ver el ejemplo completo).
+
 Cada quien usa **sus propias claves**: ninguna clave vive en este
 repo ni en la Action. Sin claves, la Action no envía código a nadie.
 
@@ -85,6 +88,24 @@ hallazgos quedan `uncertain`. Recomendado: dos de familias distintas.
 5. **Salida**: `revisor-pr.json`, resumen en el job y outputs
    `findings` / `blocking`. El job falla si hay bloqueantes según
    `fail-on` (vacío = nunca falla, solo informa).
+6. **Publicación en el PR** (en eventos `pull_request`, desactivable
+   con `inline: "false"`): **una sola review** por corrida con los
+   comentarios inline, deduplicados entre corridas por huella (si ya
+   se publicó, no se repite aunque el hilo esté resuelto) y un
+   **resumen sticky** que se edita en cada corrida en vez de apilar
+   comentarios. Anti-ruido: **máximo 10 hallazgos** publicados
+   (`max-findings`, tope duro 10); el resto solo cuenta en el
+   resumen, y bloquear se decide con todos. Hallazgos fuera del diff
+   van solo en el resumen (GitHub no acepta inline ahí). Las
+   **sugerencias aplicables** (botón "Apply suggestion") solo se
+   publican si validan limpio: rango completo dentro del diff y del
+   archivo, texto distinto del original, sin vallas y, en Python,
+   el archivo sigue compilando tras aplicarlas. En la siguiente
+   corrida, las **reacciones** (👎 = probable falso positivo) y los
+   **hilos resueltos** de comentarios propios se resumen como
+   aprendizajes y entran en el paquete de revisión. En PRs de forks
+   el token es de solo lectura: no se publica y el motivo queda en
+   el JSON, sin tapar el veredicto.
 
 Capas opcionales si están instaladas en el runner: `ast-grep`
 (referencias estructurales) y detección de `index.scip`
@@ -111,6 +132,9 @@ código; solo en secrets.
 | `budget` | `42000` | Caracteres del paquete de contexto |
 | `timeout` | `240` | Segundos por llamada a la IA |
 | `output` | `revisor-pr.json` | Ruta del JSON |
+| `inline` | `true` | Publicar inline + resumen sticky en el PR |
+| `max-findings` | `10` | Tope anti-ruido (máximo 10) |
+| `github-token` | `github.token` | Token para publicar en el PR |
 
 ## Honestidad
 
