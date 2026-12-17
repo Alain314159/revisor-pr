@@ -32,6 +32,15 @@ inputs:
   output:
     description: "Ruta del JSON de hallazgos"
     default: revisor-pr.json
+  run-tests:
+    description: >-
+      Correr en sandbox los tests afectados por el diff como evidencia
+      ejecutable (sin secretos en el entorno, sin red si unshare esta
+      disponible, timeout). "false" lo desactiva.
+    default: "true"
+  test-timeout:
+    description: "Timeout total de los tests afectados, segundos"
+    default: "300"
 outputs:
   findings:
     description: "Hallazgos que sobrevivieron la refutacion"
@@ -58,5 +67,7 @@ runs:
         INPUT_BUDGET: ${{ inputs.budget }}
         INPUT_TIMEOUT: ${{ inputs.timeout }}
         INPUT_OUTPUT: ${{ inputs.output }}
+        INPUT_RUN_TESTS: ${{ inputs.run-tests }}
+        INPUT_TEST_TIMEOUT: ${{ inputs.test-timeout }}
         INPUT_REPO: ${{ github.workspace }}
       run: PYTHONPATH="${{ github.action_path }}/src" python3 -m revisor_pr.runner

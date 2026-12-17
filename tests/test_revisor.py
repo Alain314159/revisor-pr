@@ -116,3 +116,173 @@ class PackageTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SandboxTest(unittest.TestCase):
+    def _repo(self, files):
+        d = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(d, True))
+        for path, text in files.items():
+            full = os.path.join(d, path)
+            os.makedirs(os.path.dirname(full), exist_ok=True)
+            with open(full, "w") as fh:
+                fh.write(text)
+        return d
+
+    def test_detect_python_only_affected(self):
+        from revisor_pr.sandbox import detect_plans
+        d = self._repo({
+            "src/suma.py": "def suma(a, b):\n    return a + b\n",
+            "src/otro.py": "X = 1\n",
+            "tests/test_suma.py": "from suma import suma\n",
+            "tests/test_otro.py": "from otro import X\n"})
+        plans, _ = detect_plans(d, ["src/suma.py"])
+        self.assertEqual(len(plans), 1)
+        self.assertEqual(plans[0]["name"], "unittest")
+        self.assertEqual(plans[0]["test_files"], ["tests/test_suma.py"])
+        self.assertNotIn("test_otro", " ".join(plans[0]["argv"]))
+
+    def test_detect_node_jest_and_opaque_script_skipped(self):
+        from revisor_pr.sandbox import detect_plans
+        d = self._repo({
+            "package.json": json.dumps(
+                {"scripts": {"test": "jest"},
+                 "devDependencies": {"jest": "^29"}}),
+            "src/util.js": "module.exports = 1;\n",
+            "src/util.test.js": "test('x', () => {});\n",
+            "src/lejos.test.js": "test('y', () => {});\n"})
+        plans, _ = detect_plans(d, ["src/util.js"])
+        self.assertEqual(plans[0]["name"], "jest")
+        self.assertIn("src/util.test.js", plans[0]["argv"])
+        self.assertNotIn("src/lejos.test.js", plans[0]["argv"])
+        d2 = self._repo({
+            "package.json": json.dumps({"scripts": {"test": "./run.sh"}}),
+            "src/util.js": "x", "src/util.test.js": "y"})
+        plans2, notes2 = detect_plans(d2, ["src/util.js"])
+        self.assertEqual(plans2, [])
+        self.assertTrue(any("no filtrable" in n for n in notes2))
+
+    def test_run_pass_fail_env_scrubbed_and_attach(self):
+        from revisor_pr.sandbox import attach_evidence, run_affected
+        os.environ["FAKE_API_KEY"] = "secreto-no-pasa"
+        self.addCleanup(os.environ.pop, "FAKE_API_KEY", None)
+        d = self._repo({
+            "src/suma.py": "def suma(a, b):\n    return a - b\n",
+            "tests/test_suma.py":
+                "import os, unittest\nfrom suma import suma\n"
+                "class T(unittest.TestCase):\n"
+                "    def test_suma(self):\n"
+                "        self.assertNotIn('FAKE_API_KEY', os.environ)\n"
+                "        self.assertEqual(suma(2, 1), 3)\n"})
+        ev = run_affected(d, ["src/suma.py"], timeout=60)
+        self.assertEqual(ev["resumen"]["failed"], 1, ev)
+        self.assertNotIn("secreto-no-pasa", json.dumps(ev))
+        f = finding(file="src/suma.py", confidence=0.6)
+        attach_evidence([f], ev)
+        self.assertEqual(f["exec"], "failed")
+        self.assertAlmostEqual(f["confidence"], 0.8)
+        self.assertIn("test_suma", json.dumps(f["exec_evidence"]))
+
+    def test_passing_does_not_reject_and_infra_inconclusive(self):
+        from revisor_pr.sandbox import attach_evidence, run_affected
+        d = self._repo({
+            "src/ok.py": "def ok():\n    return 1\n",
+            "tests/test_ok.py":
+                "import unittest\nfrom ok import ok\n"
+                "class T(unittest.TestCase):\n"
+                "    def test_ok(self):\n"
+                "        self.assertEqual(ok(), 1)\n",
+            "src/roto.py": "X = 1\n",
+            "tests/test_roto.py": "import modulo_que_no_existe_xyz\n"})
+        ev = run_affected(d, ["src/ok.py"], timeout=60)
+        self.assertEqual(ev["resumen"]["passed"], 1, ev)
+        f = finding(file="src/ok.py", confidence=0.9)
+        attach_evidence([f], ev)
+        self.assertEqual(f["exec"], "passed")
+        self.assertAlmostEqual(f["confidence"], 0.85)
+        self.assertNotIn("exec_filter", f)
+        ev2 = run_affected(d, ["src/roto.py"], timeout=60)
+        self.assertEqual(ev2["resumen"]["inconclusive"], 1, ev2)
+        g = finding(file="src/roto.py", confidence=0.6)
+        attach_evidence([g], ev2)
+        self.assertEqual(g["exec"], "inconclusive")
+        self.assertAlmostEqual(g["confidence"], 0.6)
+
+    def test_timeout_is_inconclusive(self):
+        from revisor_pr.sandbox import run_affected
+        d = self._repo({
+            "src/lento.py": "X = 1\n",
+            "tests/test_lento.py":
+                "import time, unittest\n"
+                "class T(unittest.TestCase):\n"
+                "    def test_lento(self):\n"
+                "        time.sleep(30)\n"})
+        ev = run_affected(d, ["src/lento.py"], timeout=10)
+        # timeout global minimo 10s: el plan se corta y es inconcluso
+        self.assertEqual(ev["resumen"]["inconclusive"], 1, ev)
+        self.assertTrue(ev["planes"][0]["timeout"])
+
+
+class RunnerSandboxTest(unittest.TestCase):
+    def test_main_runs_affected_tests_as_evidence(self):
+        from revisor_pr import runner
+        d = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(d, True))
+
+        def git(*a):
+            subprocess.run(["git", "-C", d, *a], check=True,
+                           capture_output=True,
+                           env={**os.environ, "GIT_AUTHOR_NAME": "t",
+                                "GIT_AUTHOR_EMAIL": "t@t",
+                                "GIT_COMMITTER_NAME": "t",
+                                "GIT_COMMITTER_EMAIL": "t@t"})
+
+        def write(path, text):
+            full = os.path.join(d, path)
+            os.makedirs(os.path.dirname(full), exist_ok=True)
+            with open(full, "w") as fh:
+                fh.write(text)
+
+        git("init", "-q", "-b", "main")
+        write("src/suma.py", "def suma(a, b):\n    return a + b\n")
+        write("tests/test_suma.py",
+              "import unittest\nfrom suma import suma\n"
+              "class T(unittest.TestCase):\n"
+              "    def test_suma(self):\n"
+              "        self.assertEqual(suma(2, 1), 3)\n")
+        git("add", ".")
+        git("commit", "-qm", "base")
+        write("src/suma.py", "def suma(a, b):\n    return a - b\n")
+        git("add", ".")
+        git("commit", "-qm", "rompe suma")
+        prompts = []
+
+        def fake(name, prompt, timeout=240):
+            prompts.append(prompt)
+            return json.dumps({"findings": [finding(
+                file="src/suma.py", confidence=0.6)]}), 0.1, None
+
+        original = providers.call
+        providers.call = fake
+        env = {"INPUT_REPO": d, "INPUT_BASE": "HEAD~1",
+               "INPUT_HEAD": "HEAD", "INPUT_REVIEWERS": "gemini",
+               "INPUT_FAIL_ON": "", "INPUT_RUN_TESTS": "true",
+               "INPUT_OUTPUT": os.path.join(d, "out.json")}
+        old = {k: os.environ.get(k) for k in env}
+        os.environ.update(env)
+        try:
+            self.assertEqual(runner.main(), 0)
+        finally:
+            providers.call = original
+            for k, v in old.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+        self.assertIn("Evidencia ejecutable", prompts[0])
+        self.assertIn("failed", prompts[0])
+        with open(os.path.join(d, "out.json")) as fh:
+            result = json.load(fh)
+        self.assertEqual(result["tests"]["resumen"]["failed"], 1)
+        self.assertEqual(result["hallazgos"][0]["exec"], "failed")
+        self.assertAlmostEqual(result["hallazgos"][0]["confidence"], 0.8)

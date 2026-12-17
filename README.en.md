@@ -85,6 +85,23 @@ Optional layers when installed on the runner: `ast-grep` and
 detection of `index.scip` (scip-typescript), Volar, and Kotlin LSP.
 See [docs/capas.md](docs/capas.md).
 
+## Executable evidence
+
+It detects the repo's test command (pytest/unittest,
+jest/vitest/mocha/node --test, go test, cargo test, Gradle/Maven) and
+runs **only the tests affected** by the diff in a sandbox: timeout,
+secret-free environment, temporary HOME, offline flags and isolated
+network via `unshare -rn` when available. Results join the review
+package before the AIs review and attach to each finding (`exec`,
+`exec_evidence`): a failing affected test raises the finding's
+confidence (+0.2); a passing one does not refute it (the test may not
+cover the edge), it only slightly lowers confidence and deprioritizes
+very-low-confidence findings. Infrastructure failures (missing
+dependency, collection error, timeout) are inconclusive and move
+nothing. Disable with `run-tests: "false"` (`test-timeout` defaults
+to 300s); since it executes repo code, use checkout with
+`persist-credentials: false`.
+
 ## Privacy
 
 The diff and context go to the AI provider you configure, with your

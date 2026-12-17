@@ -13,6 +13,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          # run-tests ejecuta codigo del repo: no dejes el token en .git
+          persist-credentials: false
       - uses: Alain314159/revisor-pr@v0.1.0
         with:
           base: origin/${{ github.base_ref }}
