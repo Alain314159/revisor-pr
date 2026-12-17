@@ -4,14 +4,17 @@ capa bloquea la revision.
 
 - ast-grep: referencias estructurales de simbolos tocados.
 - scip-typescript: indice SCIP si existe index.scip en el repo.
-- Volar (@vue/language-server): deteccion; el call hierarchy completo
-  requiere cliente LSP y queda como capa experimental documentada.
-- Kotlin LSP: deteccion en CI; idem, experimental.
+- Volar v2 (@vue/language-server) y Kotlin LSP: cliente LSP headless
+  (lsp.py) con call hierarchy/references y grafo con confianza por
+  arista (exacta LSP vs heuristica); timeouts degradan a heuristica.
 La capa siempre activa es el paquete determinista de core.py
 (diff + unidad envolvente + llamadores a 1 salto + checklist).
 """
+import os
 import shutil
 import subprocess
+
+from . import lsp
 
 
 def _run(cmd, cwd, timeout=60):
@@ -23,7 +26,7 @@ def _run(cmd, cwd, timeout=60):
         return ""
 
 
-def collect(repo, symbols):
+def collect(repo, symbols, files=None):
     notes, extra = [], []
     if shutil.which("ast-grep") or shutil.which("sg"):
         sg = shutil.which("ast-grep") or shutil.which("sg")
@@ -34,13 +37,14 @@ def collect(repo, symbols):
         notes.append("ast-grep: activo")
     else:
         notes.append("ast-grep: no instalado (opcional)")
-    import os
     if os.path.exists(os.path.join(repo, "index.scip")):
         notes.append("scip-typescript: index.scip presente")
         extra.append("Hay index.scip (referencias exactas TS) en el repo.")
     else:
         notes.append("scip-typescript: sin index.scip (opcional, ver docs)")
-    for tool, label in (("vue-language-server", "Volar"),
-                        ("kotlin-lsp", "Kotlin LSP")):
-        notes.append(f"{label}: {'detectado' if shutil.which(tool) else 'no instalado (opcional, ver docs)'}")
+    graph, lsp_notes = lsp.collect_graph(repo, symbols, files)
+    notes += lsp_notes
+    rendered = graph.render()
+    if rendered:
+        extra.append(rendered)
     return notes, "\n".join(extra)

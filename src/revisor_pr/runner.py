@@ -96,10 +96,10 @@ def main():
     pkg, files = build_package(repo, base, head, budget)
     import re
     symbols = []
-    for m in re.finditer(r"\b(?:fun|class|function|def)\s+([A-Za-z_]\w{2,})", pkg):
+    for m in re.finditer(r"\b(?:fun|class|function|def|const|val)\s+([A-Za-z_]\w{2,})", pkg):
         if m.group(1) not in symbols:
             symbols.append(m.group(1))
-    notes, extra = layers.collect(repo, symbols)
+    notes, extra = layers.collect(repo, symbols, files)
     if extra:
         pkg += "\n\n## Capas extra\n" + extra
     raw, meta = [], {}

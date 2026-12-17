@@ -87,8 +87,10 @@ hallazgos quedan `uncertain`. Recomendado: dos de familias distintas.
    `fail-on` (vacío = nunca falla, solo informa).
 
 Capas opcionales si están instaladas en el runner: `ast-grep`
-(referencias estructurales) y detección de `index.scip`
-(scip-typescript), Volar y Kotlin LSP. Ver
+(referencias estructurales), `index.scip` (scip-typescript) y
+cliente LSP headless de Volar v2 (Vue) y Kotlin con call
+hierarchy/references y grafo con confianza por arista (exacta
+LSP vs heurística; los timeouts degradan, nunca bloquean). Ver
 [docs/capas.md](docs/capas.md). La capa siempre activa es el paquete
 determinista.
 
@@ -111,6 +113,7 @@ código; solo en secrets.
 | `budget` | `42000` | Caracteres del paquete de contexto |
 | `timeout` | `240` | Segundos por llamada a la IA |
 | `output` | `revisor-pr.json` | Ruta del JSON |
+| `lsp-timeout` | `120` | Presupuesto total LSP (Volar/Kotlin), s; 0 lo desactiva |
 
 ## Honestidad
 

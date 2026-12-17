@@ -32,6 +32,9 @@ inputs:
   output:
     description: "Ruta del JSON de hallazgos"
     default: revisor-pr.json
+  lsp-timeout:
+    description: "Presupuesto total del cliente LSP (Volar/Kotlin), segundos; 0 lo desactiva"
+    default: "120"
 outputs:
   findings:
     description: "Hallazgos que sobrevivieron la refutacion"
@@ -58,5 +61,6 @@ runs:
         INPUT_BUDGET: ${{ inputs.budget }}
         INPUT_TIMEOUT: ${{ inputs.timeout }}
         INPUT_OUTPUT: ${{ inputs.output }}
+        INPUT_LSP_TIMEOUT: ${{ inputs.lsp-timeout }}
         INPUT_REPO: ${{ github.workspace }}
       run: PYTHONPATH="${{ github.action_path }}/src" python3 -m revisor_pr.runner

@@ -81,9 +81,11 @@ findings stay `uncertain`. Recommended: two different model families.
    `blocking` outputs. The job fails on blocking severities per
    `fail-on` (empty = report only).
 
-Optional layers when installed on the runner: `ast-grep` and
-detection of `index.scip` (scip-typescript), Volar, and Kotlin LSP.
-See [docs/capas.md](docs/capas.md).
+Optional layers when installed on the runner: `ast-grep`,
+`index.scip` (scip-typescript), and a headless LSP client for
+Volar v2 (Vue) and Kotlin with call hierarchy/references and a
+graph with per-edge confidence (exact LSP vs heuristic; timeouts
+degrade, never block). See [docs/capas.md](docs/capas.md).
 
 ## Privacy
 
