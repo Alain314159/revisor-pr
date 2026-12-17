@@ -82,7 +82,21 @@ hallazgos quedan `uncertain`. Recomendado: dos de familias distintas.
 4. **Deduplicación y refutación cruzada**: veredicto
    `confirmed` / `uncertain` / `rejected` con evidencia. Desestimar
    exige el camino roto probado, no duda.
-5. **Salida**: `revisor-pr.json`, resumen en el job y outputs
+5. **Evidencia ejecutable**: detecta el comando de tests del repo
+   (pytest/unittest, jest/vitest/mocha/node --test, go test, cargo
+   test, Gradle/Maven) y corre **solo los tests afectados** por el
+   diff en sandbox: timeout, entorno sin secretos, HOME temporal,
+   flags offline y red aislada con `unshare -rn` si está disponible.
+   El resultado entra en el paquete antes de revisar y se adjunta a
+   cada hallazgo (`exec`, `exec_evidence`): un test afectado que
+   falla sube la confianza del hallazgo (+0,2); que pase no lo refuta
+   (el test puede no cubrir el borde), solo baja un poco la confianza
+   y deprioriza los de confianza muy baja. Fallos de infraestructura
+   (dependencia ausente, colección, timeout) cuentan como
+   inconclusos y no mueven nada. Desactivable con `run-tests: "false"`;
+   como ejecuta código del repo, usa checkout con
+   `persist-credentials: false`.
+6. **Salida**: `revisor-pr.json`, resumen en el job y outputs
    `findings` / `blocking`. El job falla si hay bloqueantes según
    `fail-on` (vacío = nunca falla, solo informa).
 
@@ -114,6 +128,8 @@ código; solo en secrets.
 | `timeout` | `240` | Segundos por llamada a la IA |
 | `output` | `revisor-pr.json` | Ruta del JSON |
 | `lsp-timeout` | `120` | Presupuesto total LSP (Volar/Kotlin), s; 0 lo desactiva |
+| `run-tests` | `true` | Tests afectados en sandbox como evidencia |
+| `test-timeout` | `300` | Timeout total de esos tests, segundos |
 
 ## Honestidad
 

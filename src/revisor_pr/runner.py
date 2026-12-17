@@ -10,7 +10,7 @@ import json
 import os
 import sys
 
-from . import layers, providers
+from . import layers, providers, sandbox
 from .core import (REFUTE_PROMPT, REVIEW_PROMPT, build_package, dedup,
                    parse_json, valid_finding)
 
@@ -76,6 +76,16 @@ def summary_md(result):
                      f"{','.join(f['sources'])})_")
     if not result["hallazgos"]:
         lines.append("Sin hallazgos P1/P2/P3 que sobrevivieran la refutacion.")
+    tests = result.get("tests") or {}
+    if tests.get("planes"):
+        r = tests["resumen"]
+        lines += ["", f"Tests afectados (sandbox): {r['passed']} pasan, "
+                  f"{r['failed']} fallan, {r['inconclusive']} inconclusos"]
+        for f in result["hallazgos"]:
+            if f.get("exec") == "failed":
+                lines.append(f"- evidencia ejecutable contra "
+                             f"`{f['file']}:{f['line']}`: "
+                             f"{f['exec_evidence']['comando']}")
     lines += ["", "Capas: " + "; ".join(result["capas"])]
     return "\n".join(lines) + "\n"
 
@@ -99,6 +109,15 @@ def main():
     for m in re.finditer(r"\b(?:fun|class|function|def|const|val)\s+([A-Za-z_]\w{2,})", pkg):
         if m.group(1) not in symbols:
             symbols.append(m.group(1))
+    run_tests = os.environ.get("INPUT_RUN_TESTS", "true").strip().lower() \
+        in ("1", "true", "yes", "si")
+    test_timeout = max(10, min(1800, int(
+        os.environ.get("INPUT_TEST_TIMEOUT", "300"))))
+    evidence = (sandbox.run_affected(repo, files, test_timeout)
+                if run_tests else
+                {"planes": [], "notas": ["run-tests desactivado"],
+                 "resumen": {"passed": 0, "failed": 0, "inconclusive": 0}})
+    pkg += "\n\n" + sandbox.evidence_section(evidence)
     notes, extra = layers.collect(repo, symbols, files)
     if extra:
         pkg += "\n\n## Capas extra\n" + extra
@@ -118,7 +137,10 @@ def main():
         for f in findings:
             f["verdict"] = "uncertain"
             f["verdict_reason"] = "sin refutacion (un solo revisor)"
-    findings.sort(key=lambda f: (f["severity"], -f["confidence"]))
+    sandbox.attach_evidence(findings, evidence)
+    findings.sort(key=lambda f: (f["severity"],
+                                 f.get("exec_filter") == "deprioritized",
+                                 -f["confidence"]))
     kept = [f for f in findings if f["verdict"] != "rejected"]
     severities = {s.strip() for s in fail_on.split(",") if s.strip()}
     blocking = [f for f in kept if f["severity"] in severities]
@@ -127,6 +149,7 @@ def main():
               "revisores": meta, "refutacion": refute_info,
               "crudos": len(raw), "tras_dedup": len(findings),
               "rechazados": len(findings) - len(kept),
+              "tests": evidence,
               "hallazgos": kept, "bloqueantes": len(blocking)}
     out = os.environ.get("INPUT_OUTPUT", "revisor-pr.json")
     with open(out, "w", encoding="utf-8") as fh:
