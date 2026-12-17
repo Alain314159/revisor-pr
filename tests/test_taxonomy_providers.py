@@ -57,3 +57,17 @@ class SoloPassesTest(unittest.TestCase):
         _, meta = review_solo("gemini", "pkg", ["a.kt"], 5, fake)
         self.assertEqual(len(calls), 1)
         self.assertIn("detenido", meta)
+
+class P0Test(unittest.TestCase):
+    def test_nit_cost_chunks_gate(self):
+        from revisor_pr import consensus
+        f=[{"severity":"P3","title":"estilo nombre","scenario":"x","confidence":0.9},
+           {"severity":"P1","title":"rompe","scenario":"x","confidence":0.9,
+            "evidence":"e","check":"test"}]
+        kept,dropped=consensus.nit_filter(f)
+        self.assertEqual((len(kept),dropped),(1,1))
+        self.assertEqual(consensus.cost_plan("expres",["a","b"],[],0)[0],["a"])
+        self.assertEqual(len(consensus.chunks(list(range(20)))),3)
+        g=[{"severity":"P1","title":"x","scenario":"s"}]
+        consensus.executable_gate(g)
+        self.assertEqual(g[0]["severity"],"P3")

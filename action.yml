@@ -28,6 +28,9 @@ inputs:
   budget:
     description: "Presupuesto de caracteres del paquete de contexto"
     default: "42000"
+  cost-level:
+    description: "Nivel de coste: auto|expres|estandar|profundo"
+    default: auto
   timeout:
     description: "Timeout por llamada a la IA, segundos"
     default: "240"
@@ -95,6 +98,7 @@ runs:
         INPUT_FAIL_ON: ${{ inputs.fail-on }}
         INPUT_BUDGET: ${{ inputs.budget }}
         INPUT_TIMEOUT: ${{ inputs.timeout }}
+        INPUT_COST_LEVEL: ${{ inputs.cost-level }}
         INPUT_OUTPUT: ${{ inputs.output }}
         INPUT_LSP_TIMEOUT: ${{ inputs.lsp-timeout }}
         INPUT_RUN_TESTS: ${{ inputs.run-tests }}

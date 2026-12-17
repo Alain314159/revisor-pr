@@ -80,3 +80,45 @@ def learnings(repo):
         except Exception:
             pass
     return "\n\n".join(out)
+
+NIT_WORDS = ("estilo", "nombre", "naming", "formato", "indent", "typo",
+             "comentario", "legibilidad", "refactor menor", "nit")
+
+def nit_filter(findings):
+    """Filtro de nits: fuera estilo/nombres y baja confianza sin prueba."""
+    kept, dropped = [], 0
+    for f in findings:
+        text = (f.get("title", "") + " " + f.get("scenario", "")).lower()
+        is_nit = f.get("severity") == "P3" and any(w in text for w in NIT_WORDS)
+        weak = f.get("confidence", 0) < 0.35 and not f.get("exec")
+        if is_nit or weak:
+            dropped += 1
+        else:
+            kept.append(f)
+    return kept, dropped
+
+def cost_plan(level, names, files, pkg_chars):
+    """Niveles de coste: expres/estandar/profundo (auto = effort)."""
+    level = (level or "auto").strip().lower()
+    if level == "expres":
+        return names[:1], "expres: 1 revisor, sin verificador"
+    if level == "profundo":
+        return names, "profundo: todos + verificador fresco"
+    if level == "estandar":
+        return names[:2], "estandar: hasta 2 + votacion"
+    return effort(names, files, pkg_chars)
+
+def chunks(files, size=8):
+    """Troceo por archivos para diffs grandes (contexto acotado)."""
+    return [files[i:i + size] for i in range(0, len(files), size)] or [[]]
+
+def executable_gate(findings):
+    """Prueba ejecutable: P1/P2 sin check ni evidencia baja a P3."""
+    for f in findings:
+        proof = f.get("exec") == "failed" or f.get("deterministic") \
+            or (f.get("check") and f.get("evidence"))
+        f["prueba_ejecutable"] = bool(proof)
+        if f.get("severity") in ("P1", "P2") and not proof:
+            f["severity"] = "P3"
+            f["precision_filter"] = "sin prueba ejecutable: no bloquea"
+    return findings

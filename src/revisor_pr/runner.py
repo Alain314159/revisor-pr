@@ -46,13 +46,22 @@ def review_solo(name, pkg, files, timeout, call_fn=None):
     """
     small = targeted_package(pkg)
     findings, meta = [], {}
-    for level in taxonomy.passes(files):
+    # Troceo: diff grande se caza por trozos de archivos; primer
+    # trozo todas las clases, resto logica+libre (coste acotado).
+    trozos = consensus.chunks(files)
+    pasadas = []
+    for ti, trozo in enumerate(trozos):
+        for level in taxonomy.passes(trozo):
+            if ti and level["id"] not in ("logica-bordes", "libre"):
+                continue
+            pasadas.append((trozo, level))
+    for trozo, level in pasadas:
         _, found, secs, err, ok = review_one(
-            name, small, files, timeout, call_fn, level=level)
+            name, small, trozo, timeout, call_fn, level=level)
         for f in found:
             f["clase"] = level["id"]
         findings += found
-        meta[level["id"]] = {"hallazgos": len(found), "segundos": secs,
+        meta[f"{level['id']}@{trozo[0] if trozo else ''}"] = {"hallazgos": len(found), "segundos": secs,
                              "error": err, "parse_ok": ok,
                              "paquete_chars": len(small)}
         if err and "429" in str(err):
@@ -208,7 +217,8 @@ def main():
     learn = consensus.learnings(repo)
     if learn:
         pkg += "\n\n## Learnings del repo\n" + learn
-    names, effort_note = consensus.effort(names, files, len(pkg))
+    names, effort_note = consensus.cost_plan(
+        os.environ.get("INPUT_COST_LEVEL", "auto"), names, files, len(pkg))
     print(f"esfuerzo: {effort_note}")
     import re
     symbols = []
@@ -237,6 +247,7 @@ def main():
                 pkg += "\n\n" + prompt_extra
         except Exception as e:  # aprender nunca bloquea revisar
             learnings_error = str(e)[:300]
+    pkg = targeted_package(pkg, budget)  # presupuesto duro de contexto
     raw, meta = [], {}
     if len(names) == 1:
         raw, pasadas = review_solo(names[0], pkg, files, timeout)
@@ -253,15 +264,22 @@ def main():
                 meta[name] = {"hallazgos": len(findings), "segundos": secs,
                               "error": err, "parse_ok": ok}
                 raw += findings
-    findings = consensus.precision_filter(dedup(raw) + det_findings)
-    refute_info = {}
-    if findings and len(names) > 1:
-        refute_info = refute(findings, pkg, timeout, names)
+    findings, nits = consensus.nit_filter(
+        consensus.precision_filter(dedup(raw) + det_findings))
+    # Votacion, no debate: votos independientes en paralelo, sin
+    # segunda ronda; verificador fresco (no es fuente) y en solitario
+    # una pasada fresca del mismo proveedor solo con hallazgos+paquete
+    # apuntado. Expres se salta el verificador por coste.
+    refute_info = {"nits_filtrados": nits}
+    if findings and not effort_note.startswith("expres"):
+        refute_info.update(refute(findings, targeted_package(pkg),
+                                  timeout, names))
     else:
         for f in findings:
             f["verdict"] = "uncertain"
-            f["verdict_reason"] = "sin refutacion (un solo revisor)"
+            f["verdict_reason"] = "sin verificador (nivel expres)"
     sandbox.attach_evidence(findings, evidence)
+    consensus.executable_gate(findings)
     findings.sort(key=lambda f: (f["severity"],
                                  f.get("exec_filter") == "deprioritized",
                                  -f["confidence"]))
