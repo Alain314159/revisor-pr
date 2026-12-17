@@ -17,9 +17,17 @@ def route(files):
             out.append(nivel)
     return out
 
-def prompt_for(idx, files):
-    niveles = [n for n in route(files) if n["id"] != "determinista"]
-    nivel = niveles[idx % len(niveles)]
+def passes(files):
+    """Pasadas IA aplicables, en orden de caza (sin determinista)."""
+    return [n for n in route(files) if n["id"] != "determinista"]
+
+def prompt_for_level(nivel):
     return (f"\n\n## Clase asignada ({nivel['id']}): {nivel['nombre']}\n"
             f"{nivel['prompt']} Clases: {', '.join(nivel['clases'])}. "
-            "Maximo 5 hallazgos con escenario reproducible.\n")
+            "Caza SOLO esta clase en esta pasada; si ves otra, ignorala "
+            "(otra pasada la cubre). Maximo 5 hallazgos con escenario "
+            "reproducible.\n")
+
+def prompt_for(idx, files):
+    niveles = passes(files)
+    return prompt_for_level(niveles[idx % len(niveles)])

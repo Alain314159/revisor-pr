@@ -231,7 +231,7 @@ def run_config(case, pkg, files, names, timeout, call_fn=None):
     raw_by_name, meta = {}, {}
     for name in names:
         _, findings, secs, err, ok = review_one(
-            name, pkg, files, timeout, call_fn=call_fn, idx=len(raw_by_name), total=len(names))
+            name, pkg, files, timeout, call_fn=call_fn, idx=len(raw_by_name), total=len(all_names))
         raw_by_name[name] = findings
         meta[name] = {"hallazgos": len(findings), "segundos": secs,
                       "error": err, "parse_ok": ok}
@@ -287,7 +287,7 @@ def run_bench(cases, configs, repeat=1, budget=42000, timeout=240,
             raw_by_name, meta = {}, {}
             for name in all_names:
                 _, findings, secs, err, ok = review_one(
-                    name, pkg, files, timeout, call_fn=call_fn, idx=len(raw_by_name), total=len(names))
+                    name, pkg, files, timeout, call_fn=call_fn, idx=len(raw_by_name), total=len(all_names))
                 raw_by_name[name] = findings
                 meta[name] = {"hallazgos": len(findings),
                               "segundos": secs, "error": err,

@@ -180,8 +180,22 @@ def callers(repo, head, symbols, changed, max_per=4, max_symbols=10):
     return "\n".join(parts)
 
 
+def _summarize_test_diffs(diff):
+    """Diffs de test resumidos: ocupan la mitad y diluyen el paquete."""
+    parts = re.split(r"(?m)^(?=diff --git )", diff)
+    out = []
+    for part in parts:
+        m = re.match(r"diff --git a/(\S+) b/(\S+)", part)
+        if m and re.search(r"(Test|Tests)\.(kt|java|py|ts|tsx|js)$|/tests?/", m.group(2)):
+            names = re.findall(r"^\+.*(?:fun|def|it\(|test\()\s*`?([A-Za-z_]\w*)", part, re.M)
+            out.append(f"diff --git a/{m.group(1)} b/{m.group(2)}\n"
+                       f"[diff de test resumido; tests: {', '.join(names[:20])}]\n")
+        else:
+            out.append(part)
+    return "".join(out)
+
 def build_package(repo, base, head, budget):
-    diff = git(repo, "diff", f"{base}...{head}")
+    diff = _summarize_test_diffs(git(repo, "diff", f"{base}...{head}"))
     files = changed_files(repo, base, head)
     added = added_lines(repo, base, head)
     symbols = []
@@ -204,12 +218,13 @@ def build_package(repo, base, head, budget):
     room = max(4000, budget - len(head_pkg) - len(CHECKLIST) - 200)
     units_txt = "\n\n".join(units)
     callers_txt = callers(repo, head, symbols, files) or "(sin llamadores)"
-    units_txt = units_txt[: int(room * 0.72)]
-    callers_txt = callers_txt[: room - len(units_txt)]
+    callers_txt = callers_txt[: int(room * 0.45)]
+    units_txt = units_txt[: room - len(callers_txt)]
     pkg = (head_pkg
-           + "## Unidades envolventes (codigo en head, con numeros)\n"
-           + units_txt
-           + "\n\n## Llamadores a 1 salto\n" + callers_txt)
+           + "## Llamadores a 1 salto (caminos alternos incluidos)\n"
+           + callers_txt
+           + "\n\n## Unidades envolventes (codigo en head, con numeros)\n"
+           + units_txt)
     return pkg, files
 
 
@@ -222,7 +237,7 @@ Reglas duras:
 - Aplica el checklist de bordes punto por punto y revisa CADA archivo cambiado contra el; la mayoria de errores reales viven ahi, no en el camino feliz. Un cambio no trivial casi siempre tiene al menos un borde: si devuelves cero hallazgos, que sea tras comprobar los 10 puntos en cada archivo.
 - Maximo 8 hallazgos, ordenados por gravedad.
 - "suggestion": SOLO si el arreglo es reemplazar exactamente las lineas line..end_line por codigo concreto y completo (con su indentacion, sin vallas ``` ni explicaciones); si el arreglo es mas amplio o dudoso, deja "suggestion":"" y end_line=line. Una sugerencia que no aplica limpio se descarta. P1 = rompe funcion/datos o deja al usuario sin salida; P2 = fallo real en borde plausible o test que no prueba lo que dice; P3 = menor.
-- Autoauditoria silenciosa: antes de responder, intenta refutar cada hallazgo con el codigo del paquete; borra el que no sobreviva.
+- Reporta candidatos con confianza >= 0.35 aunque no puedas probarlos del todo: la refutacion posterior decide. No te autocensures a cero en un cambio no trivial; un borde plausible con escenario concreto vale mas que silencio.
 
 Responde SOLO JSON valido, sin markdown, con esta forma exacta:
 {"findings":[{"file":"ruta","line":123,"end_line":123,"severity":"P1|P2|P3","title":"corto","scenario":"pasos concretos que fallan","evidence":"cita o hecho del codigo","fix":"arreglo","check":"como se comprueba","suggestion":"","confidence":0.0}]}
@@ -411,3 +426,24 @@ def validate_suggestion(finding, file_text, commentable):
             except SyntaxError:
                 return False, "rompe la sintaxis Python"
     return True, "aplica limpio"
+
+
+def targeted_package(pkg, max_chars=26000):
+    """Paquete menor por pasada: checklist + diff + contexto recortado.
+
+    El paquete completo diluye y cuesta cuota; cada pasada por clase
+    recibe lo esencial con presupuesto duro. El diff se conserva
+    entero si cabe; si no, se recorta el contexto antes que el diff.
+    """
+    if len(pkg) <= max_chars:
+        return pkg
+    marker = "## Llamadores a 1 salto"
+    head, sep, rest = pkg.partition(marker)
+    if not sep:
+        return pkg[:max_chars]
+    # Checklist+diff mandan; contexto comparte lo que sobre.
+    room = max(2000, max_chars - len(head) - len(marker))
+    if len(head) > max_chars - 2000:
+        head = head[:max_chars - 2000] + "\n[diff recortado]\n"
+        room = 2000
+    return (head + marker + rest[:room])[:max_chars]

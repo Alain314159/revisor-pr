@@ -29,3 +29,31 @@ class FakeHttpTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class SoloPassesTest(unittest.TestCase):
+    def test_solo_sequential_per_class_smaller_package(self):
+        from revisor_pr.core import targeted_package
+        from revisor_pr.runner import review_solo
+        import json as _json
+        calls = []
+        def fake(name, prompt, timeout=240):
+            calls.append(prompt)
+            return _json.dumps({"findings": []}), 0.1, None
+        pkg = "## Diff\n" + "x" * 30000 + "\n## Unidades envolventes\n" + "y" * 30000
+        findings, meta = review_solo("gemini", pkg, ["a.kt"], 5, fake)
+        ids = [n["id"] for n in taxonomy.passes(["a.kt"])]
+        self.assertEqual(len(calls), len(ids))  # una pasada por clase
+        for prompt, cid in zip(calls, ids):
+            self.assertIn(f"Clase asignada ({cid})", prompt)
+            self.assertLess(len(prompt), 34000)  # paquete apuntado menor
+        self.assertEqual(findings, [])
+        self.assertLessEqual(len(targeted_package(pkg)), 26000)
+    def test_solo_stops_on_429(self):
+        from revisor_pr.runner import review_solo
+        calls = []
+        def fake(name, prompt, timeout=240):
+            calls.append(1)
+            return None, 0.1, "429 cuota"
+        _, meta = review_solo("gemini", "pkg", ["a.kt"], 5, fake)
+        self.assertEqual(len(calls), 1)
+        self.assertIn("detenido", meta)

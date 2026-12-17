@@ -13,12 +13,17 @@ import sys
 from . import consensus, deterministic, github_pr, layers, providers, sandbox, taxonomy
 from .core import (REFUTE_PROMPT, REVIEW_PROMPT, build_package,
                    cap_findings, commentable_lines, dedup, file_at, git,
-                   parse_json, valid_finding, validate_suggestion)
+                   parse_json, targeted_package, valid_finding,
+                   validate_suggestion)
 
 
-def review_one(name, pkg, files, timeout, call_fn=None, idx=0, total=1):
+def review_one(name, pkg, files, timeout, call_fn=None, idx=0, total=1,
+               level=None):
     call_fn = call_fn or providers.call
-    extra = taxonomy.prompt_for(idx, files) if total > 1 else ""
+    if level is not None:
+        extra = taxonomy.prompt_for_level(level)
+    else:
+        extra = taxonomy.prompt_for(idx, files) if total > 1 else ""
     text, secs, err = call_fn(name, REVIEW_PROMPT + pkg + extra, timeout)
     data = parse_json(text)
     findings = []
@@ -29,6 +34,31 @@ def review_one(name, pkg, files, timeout, call_fn=None, idx=0, total=1):
                 v["sources"] = [name]
                 findings.append(v)
     return name, findings, secs, err, bool(data)
+
+def review_solo(name, pkg, files, timeout, call_fn=None):
+    """Revisor solitario: pasadas secuenciales por clase de taxonomia.
+
+    Antes el solitario recibia una sola pasada generica (la clase
+    estrecha a un solo revisor dio 0 hallazgos en el benchmark v0.3).
+    Ahora caza clase a clase, en orden, con paquete apuntado menor
+    por pasada. Secuencial: respeta cuotas free (429) y cada pasada
+    ve solo su clase. Devuelve (hallazgos, meta_por_pasada).
+    """
+    small = targeted_package(pkg)
+    findings, meta = [], {}
+    for level in taxonomy.passes(files):
+        _, found, secs, err, ok = review_one(
+            name, small, files, timeout, call_fn, level=level)
+        for f in found:
+            f["clase"] = level["id"]
+        findings += found
+        meta[level["id"]] = {"hallazgos": len(found), "segundos": secs,
+                             "error": err, "parse_ok": ok,
+                             "paquete_chars": len(small)}
+        if err and "429" in str(err):
+            meta["detenido"] = "cuota 429: pasadas restantes omitidas"
+            break
+    return findings, meta
 
 
 def refute(findings, pkg, timeout, names, call_fn=None):
@@ -208,13 +238,21 @@ def main():
         except Exception as e:  # aprender nunca bloquea revisar
             learnings_error = str(e)[:300]
     raw, meta = [], {}
-    with concurrent.futures.ThreadPoolExecutor(max_workers=len(names)) as ex:
-        futs = [ex.submit(review_one, n, pkg, files, timeout, None, i, len(names)) for i, n in enumerate(names)]
-        for fut in concurrent.futures.as_completed(futs):
-            name, findings, secs, err, ok = fut.result()
-            meta[name] = {"hallazgos": len(findings), "segundos": secs,
-                          "error": err, "parse_ok": ok}
-            raw += findings
+    if len(names) == 1:
+        raw, pasadas = review_solo(names[0], pkg, files, timeout)
+        meta[names[0]] = {"hallazgos": len(raw), "pasadas": pasadas,
+                          "segundos": sum(v.get("segundos") or 0
+                                           for v in pasadas.values()
+                                           if isinstance(v, dict)),
+                          "error": None, "parse_ok": True}
+    else:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=len(names)) as ex:
+            futs = [ex.submit(review_one, n, pkg, files, timeout, None, i, len(names)) for i, n in enumerate(names)]
+            for fut in concurrent.futures.as_completed(futs):
+                name, findings, secs, err, ok = fut.result()
+                meta[name] = {"hallazgos": len(findings), "segundos": secs,
+                              "error": err, "parse_ok": ok}
+                raw += findings
     findings = consensus.precision_filter(dedup(raw) + det_findings)
     refute_info = {}
     if findings and len(names) > 1:

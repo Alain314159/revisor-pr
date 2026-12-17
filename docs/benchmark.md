@@ -122,3 +122,12 @@ pasar y limpios que un revisor marcó mal.
 - GLM: 429 sostenido incluso secuencial (cuota/concurrencia free).
 - OpenRouter free: 13-205 s por caso, varios JSON no parseables; lento.
 - Resto de proveedores: contrato fake sin clave verificado en tests.
+
+## Backtest PR reales 355-361 (2026-12-17, Gemini solo)
+
+Pasadas secuenciales por clase, paquete apuntado 26k, commits previos
+a correcciones Greptile: **2/11 hallazgos cazados** (355 recreacion,
+358 unknown parcial), 1 falso positivo, 361 limpio correcto.
+Paquete completo 42k: 0/11. Antes (solitario generico): 0/11.
+Varianza alta entre corridas; Gemini Flash solo no iguala a Greptile
+en PR reales todavia.
