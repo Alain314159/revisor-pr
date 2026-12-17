@@ -10,15 +10,15 @@ import json
 import os
 import sys
 
-from . import github_pr, layers, providers, sandbox
+from . import consensus, deterministic, github_pr, layers, providers, sandbox
 from .core import (REFUTE_PROMPT, REVIEW_PROMPT, build_package,
                    cap_findings, commentable_lines, dedup, file_at, git,
                    parse_json, valid_finding, validate_suggestion)
 
 
-def review_one(name, pkg, files, timeout, call_fn=None):
+def review_one(name, pkg, files, timeout, call_fn=None, idx=0):
     call_fn = call_fn or providers.call
-    text, secs, err = call_fn(name, REVIEW_PROMPT + pkg, timeout)
+    text, secs, err = call_fn(name, REVIEW_PROMPT + pkg + consensus.hypothesis_prompt(idx), timeout)
     data = parse_json(text)
     findings = []
     if data:
@@ -35,8 +35,9 @@ def refute(findings, pkg, timeout, names, call_fn=None):
     groups = {n: [] for n in names}
     for i, f in enumerate(findings):
         others = [n for n in names if n not in f["sources"]] or names
-        groups[others[0]].append(i)
-    info = {}
+        for o in others:
+            groups[o].append(i)
+    info, votes = {}, {}
     for name, idxs in groups.items():
         if not idxs:
             continue
@@ -58,11 +59,12 @@ def refute(findings, pkg, timeout, names, call_fn=None):
                     verdicts[v.get("index")] = v
         for i in idxs:
             v = verdicts.get(i)
-            findings[i]["verdict"] = v["verdict"] if v else "uncertain"
-            findings[i]["verdict_reason"] = (
-                str(v.get("reason", ""))[:400] if v
-                else "refutador sin veredicto valido")
             findings[i]["refuter"] = name
+            votes.setdefault(i, []).append(
+                (name, v["verdict"] if v else "uncertain"))
+            if v and v.get("reason"):
+                findings[i]["verdict_reason"] = str(v["reason"])[:400]
+    consensus.consensus(findings, votes)
     return info
 
 
@@ -167,6 +169,13 @@ def main():
     print(f"revisores: {','.join(names)}"
           + (" (solitario, sin refutacion)" if len(names) == 1 else ""))
     pkg, files = build_package(repo, base, head, budget)
+    pkg = deterministic.redact(pkg)  # secretos fuera antes de la IA
+    det_notes, det_findings = deterministic.collect(repo, files)
+    learn = consensus.learnings(repo)
+    if learn:
+        pkg += "\n\n## Learnings del repo\n" + learn
+    names, effort_note = consensus.effort(names, files, len(pkg))
+    print(f"esfuerzo: {effort_note}")
     import re
     symbols = []
     for m in re.finditer(r"\b(?:fun|class|function|def|const|val)\s+([A-Za-z_]\w{2,})", pkg):
@@ -196,13 +205,13 @@ def main():
             learnings_error = str(e)[:300]
     raw, meta = [], {}
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(names)) as ex:
-        futs = [ex.submit(review_one, n, pkg, files, timeout) for n in names]
+        futs = [ex.submit(review_one, n, pkg, files, timeout, None, i) for i, n in enumerate(names)]
         for fut in concurrent.futures.as_completed(futs):
             name, findings, secs, err, ok = fut.result()
             meta[name] = {"hallazgos": len(findings), "segundos": secs,
                           "error": err, "parse_ok": ok}
             raw += findings
-    findings = dedup(raw)
+    findings = consensus.precision_filter(dedup(raw) + det_findings)
     refute_info = {}
     if findings and len(names) > 1:
         refute_info = refute(findings, pkg, timeout, names)
@@ -236,7 +245,7 @@ def main():
             f["suggestion_rejected"] = reason
             f["suggestion"] = ""
     result = {"verificado": False, "base": base, "head": head,
-              "archivos": files, "paquete_chars": len(pkg), "capas": notes,
+              "archivos": files, "paquete_chars": len(pkg), "capas": notes + det_notes, "esfuerzo": effort_note,
               "revisores": meta, "refutacion": refute_info,
               "crudos": len(raw), "tras_dedup": len(findings),
               "rechazados": len(findings) - len(kept_all),

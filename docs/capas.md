@@ -84,3 +84,12 @@ AGP en proyectos recientes; por eso Kotlin va por LSP.
 
 - Comentarios inline en el PR (hoy: JSON + resumen del job).
 - Backtest público de precisión/recall por proveedor: hecho, ver [benchmark.md](benchmark.md).
+
+## Deterministas fase 1-2
+gitleaks binario instalado por la Action + redaccion de secretos
+antes de enviar nada a la IA; OSV solo delta de manifiestos tocados;
+ast-grep con reglas propias; Semgrep solo reglas propias del repo
+(.revisor-pr/semgrep.yml); CodeQL opt-in ingiriendo codeql.sarif
+(gratis solo repos publicos); tests en job/sandbox sin secretos.
+Consenso multi-revisor con votos, agentes por hipotesis, router de
+esfuerzo, filtro de precision y learnings en .revisor-pr/.

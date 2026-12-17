@@ -75,6 +75,17 @@ runs:
     - uses: actions/setup-python@v5
       with:
         python-version: "3.12"
+    - name: Capas deterministas (ast-grep, gitleaks, scip)
+      shell: bash
+      run: |
+        npm i -g @ast-grep/cli @sourcegraph/scip-typescript >/dev/null 2>&1 || true
+        curl -sL https://github.com/gitleaks/gitleaks/releases/download/v8.24.3/gitleaks_8.24.3_linux_x64.tar.gz | tar -xz -C /usr/local/bin gitleaks 2>/dev/null || true
+        if [ -f tsconfig.json ] && [ ! -f index.scip ]; then npx scip-typescript index >/dev/null 2>&1 || true; fi
+    - uses: actions/cache@v4
+      with:
+        path: index.scip
+        key: revisor-pr-scip-${{ github.sha }}
+        restore-keys: revisor-pr-scip-
     - id: review
       shell: bash
       env:
