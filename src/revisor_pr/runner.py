@@ -10,15 +10,16 @@ import json
 import os
 import sys
 
-from . import consensus, deterministic, github_pr, layers, providers, sandbox
+from . import consensus, deterministic, github_pr, layers, providers, sandbox, taxonomy
 from .core import (REFUTE_PROMPT, REVIEW_PROMPT, build_package,
                    cap_findings, commentable_lines, dedup, file_at, git,
                    parse_json, valid_finding, validate_suggestion)
 
 
-def review_one(name, pkg, files, timeout, call_fn=None, idx=0):
+def review_one(name, pkg, files, timeout, call_fn=None, idx=0, total=1):
     call_fn = call_fn or providers.call
-    text, secs, err = call_fn(name, REVIEW_PROMPT + pkg + consensus.hypothesis_prompt(idx), timeout)
+    extra = taxonomy.prompt_for(idx, files) if total > 1 else ""
+    text, secs, err = call_fn(name, REVIEW_PROMPT + pkg + extra, timeout)
     data = parse_json(text)
     findings = []
     if data:
@@ -38,9 +39,8 @@ def refute(findings, pkg, timeout, names, call_fn=None):
         for o in others:
             groups[o].append(i)
     info, votes = {}, {}
-    for name, idxs in groups.items():
-        if not idxs:
-            continue
+    def _one(item):
+        name, idxs = item
         payload = json.dumps(
             [{"index": i, **{k: findings[i][k] for k in
                              ("file", "line", "severity", "title",
@@ -57,13 +57,17 @@ def refute(findings, pkg, timeout, names, call_fn=None):
                 if isinstance(v, dict) and v.get("verdict") in (
                         "confirmed", "uncertain", "rejected"):
                     verdicts[v.get("index")] = v
-        for i in idxs:
-            v = verdicts.get(i)
-            findings[i]["refuter"] = name
-            votes.setdefault(i, []).append(
-                (name, v["verdict"] if v else "uncertain"))
-            if v and v.get("reason"):
-                findings[i]["verdict_reason"] = str(v["reason"])[:400]
+        return name, idxs, verdicts
+    items = [(n, i) for n, i in groups.items() if i]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, len(items))) as ex:
+        for name, idxs, verdicts in ex.map(_one, items):
+            for i in idxs:
+                v = verdicts.get(i)
+                findings[i]["refuter"] = name
+                votes.setdefault(i, []).append(
+                    (name, v["verdict"] if v else "uncertain"))
+                if v and v.get("reason"):
+                    findings[i]["verdict_reason"] = str(v["reason"])[:400]
     consensus.consensus(findings, votes)
     return info
 
@@ -205,7 +209,7 @@ def main():
             learnings_error = str(e)[:300]
     raw, meta = [], {}
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(names)) as ex:
-        futs = [ex.submit(review_one, n, pkg, files, timeout, None, i) for i, n in enumerate(names)]
+        futs = [ex.submit(review_one, n, pkg, files, timeout, None, i, len(names)) for i, n in enumerate(names)]
         for fut in concurrent.futures.as_completed(futs):
             name, findings, secs, err, ok = fut.result()
             meta[name] = {"hallazgos": len(findings), "segundos": secs,

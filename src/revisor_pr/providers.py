@@ -18,6 +18,7 @@ import json
 import os
 import time
 import urllib.error
+import threading
 import urllib.request
 
 
@@ -32,7 +33,7 @@ def _post(url, payload, headers, timeout):
 
 def _openai_compat(base_url, key, model, prompt, timeout):
     data = _post(base_url.rstrip("/") + "/chat/completions",
-                 {"model": model, "temperature": 0.2,
+                 {"model": model, "temperature": 0.2, "max_tokens": 4096, "response_format": {"type": "json_object"},
                   "messages": [{"role": "user", "content": prompt}]},
                  {"Authorization": f"Bearer {key}"}, timeout)
     return data["choices"][0]["message"]["content"], None
@@ -136,7 +137,7 @@ def gemini(prompt, timeout=240):
     url = ("https://generativelanguage.googleapis.com/v1beta/models/"
            f"{model}:generateContent")
     data = _post(url, {"contents": [{"parts": [{"text": prompt}]}],
-                       "generationConfig": {"temperature": 0.2}},
+                       "generationConfig": {"temperature": 0.2, "responseMimeType": "application/json", "maxOutputTokens": 4096}},
                  {"x-goog-api-key": key}, timeout)
     parts = data["candidates"][0]["content"]["parts"]
     return "".join(p.get("text", "") for p in parts), None
@@ -170,8 +171,21 @@ PROVIDERS = {"gemini": gemini, "anthropic": anthropic, "generic": generic,
              **{name: _make_compat(name) for name in COMPAT}}
 
 
+_LOCKS = {"glm": threading.Semaphore(1), "openrouter": threading.Semaphore(2)}
+
 def call(name, prompt, timeout=240):
-    """(texto, segundos, error). Reintenta 429/503 con espera corta."""
+    """(texto, segundos, error). Reintenta 429/503 con espera corta.
+    GLM free limita concurrencia (429 medido): 1 en vuelo."""
+    lock = _LOCKS.get(name)
+    if lock:
+        lock.acquire()
+    try:
+        return _call(name, prompt, timeout)
+    finally:
+        if lock:
+            lock.release()
+
+def _call(name, prompt, timeout=240):
     start = time.time()
     fn = PROVIDERS[name]
     for attempt in (1, 2, 3):

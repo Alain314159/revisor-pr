@@ -110,3 +110,15 @@ validan la verdad de terreno (líneas dentro del archivo, ids
 únicos, categorías conocidas) y `--dry-run` lo comprueba sin gastar
 cuota. Los casos que más valen: fallos reales que un revisor dejó
 pasar y limpios que un revisor marcó mal.
+
+## Corrida real 2026-12-17 (v0.3)
+
+- Gemini solo (prompt completo, sin clase estrecha): TP 12, FP 1, FN 3,
+  precision 92%, recall 80%, F1 86%, 93,9 s suma / 18 casos sin error
+  (2 casos 429 de cuota excluidos). Intervalos Wilson amplios: N pequeno
+  y casos plantados faciles; NO comparable directo con Martian/Greptile.
+- Hallazgo de la corrida: asignar clase estrecha a un revisor solitario
+  dio 0 hallazgos; corregido: clase solo con 2+ revisores.
+- GLM: 429 sostenido incluso secuencial (cuota/concurrencia free).
+- OpenRouter free: 13-205 s por caso, varios JSON no parseables; lento.
+- Resto de proveedores: contrato fake sin clave verificado en tests.
