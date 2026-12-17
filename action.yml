@@ -44,6 +44,19 @@ inputs:
   test-timeout:
     description: "Timeout total de los tests afectados, segundos"
     default: "300"
+  inline:
+    description: >-
+      Publicar en el PR: una sola review con comentarios inline
+      (dedup entre corridas) y un resumen sticky editable.
+      Necesita permissions pull-requests: write. Sin PR o sin
+      token se revisa igual y solo no se publica.
+    default: "true"
+  max-findings:
+    description: "Tope anti-ruido de hallazgos publicados (maximo 10)"
+    default: "10"
+  github-token:
+    description: "Token para publicar en el PR"
+    default: ${{ github.token }}
 outputs:
   findings:
     description: "Hallazgos que sobrevivieron la refutacion"
@@ -73,5 +86,8 @@ runs:
         INPUT_LSP_TIMEOUT: ${{ inputs.lsp-timeout }}
         INPUT_RUN_TESTS: ${{ inputs.run-tests }}
         INPUT_TEST_TIMEOUT: ${{ inputs.test-timeout }}
+        INPUT_INLINE: ${{ inputs.inline }}
+        INPUT_MAX_FINDINGS: ${{ inputs.max-findings }}
+        INPUT_GITHUB_TOKEN: ${{ inputs.github-token }}
         INPUT_REPO: ${{ github.workspace }}
       run: PYTHONPATH="${{ github.action_path }}/src" python3 -m revisor_pr.runner

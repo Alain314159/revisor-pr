@@ -10,9 +10,10 @@ import json
 import os
 import sys
 
-from . import layers, providers, sandbox
-from .core import (REFUTE_PROMPT, REVIEW_PROMPT, build_package, dedup,
-                   parse_json, valid_finding)
+from . import github_pr, layers, providers, sandbox
+from .core import (REFUTE_PROMPT, REVIEW_PROMPT, build_package,
+                   cap_findings, commentable_lines, dedup, file_at, git,
+                   parse_json, valid_finding, validate_suggestion)
 
 
 def review_one(name, pkg, files, timeout):
@@ -64,11 +65,20 @@ def refute(findings, pkg, timeout, names):
 
 
 def summary_md(result):
-    lines = ["## revisor-pr", "",
+    lines = [github_pr.SUMMARY_MARKER, "## revisor-pr", "",
              f"Archivos: {len(result['archivos'])} · "
              f"hallazgos: {len(result['hallazgos'])} · "
              f"bloqueantes: {result['bloqueantes']} · "
              f"rechazados en refutacion: {result['rechazados']}", ""]
+    if result.get("omitidos_por_ruido"):
+        lines += [f"Anti-ruido: {result['omitidos_por_ruido']} "
+                  "hallazgo(s) mas omitidos (tope 10).", ""]
+    gh = result.get("github") or {}
+    if gh.get("inline_publicados") is not None:
+        lines += [f"Inline: {gh['inline_publicados']} publicados · "
+                  f"{gh.get('duplicados_omitidos', 0)} duplicados "
+                  f"omitidos · {gh.get('solo_resumen', 0)} solo en "
+                  "este resumen (fuera del diff).", ""]
     for f in result["hallazgos"]:
         lines.append(f"- **{f['severity']}** `{f['file']}:{f['line']}` "
                      f"{f['title']} — {f['scenario']} "
@@ -88,6 +98,48 @@ def summary_md(result):
                              f"{f['exec_evidence']['comando']}")
     lines += ["", "Capas: " + "; ".join(result["capas"])]
     return "\n".join(lines) + "\n"
+
+
+def _truthy(value, default=True):
+    if value is None or value == "":
+        return default
+    return str(value).strip().lower() in ("1", "true", "yes", "si", "on")
+
+
+def pr_context(repo, head):
+    """(cliente, numero_pr, commit_sha, motivo_si_no) desde el entorno
+    de GitHub Actions. Sin PR o sin token se revisa igual, solo no
+    se publica: la revision pre-PR local sigue funcionando."""
+    if not _truthy(os.environ.get("INPUT_INLINE"), True):
+        return None, None, None, "inline desactivado"
+    token = (os.environ.get("INPUT_GITHUB_TOKEN")
+             or os.environ.get("GITHUB_TOKEN") or "")
+    slug = os.environ.get("GITHUB_REPOSITORY", "")
+    number = os.environ.get("INPUT_PR_NUMBER", "")
+    commit = ""
+    event_path = os.environ.get("GITHUB_EVENT_PATH", "")
+    if event_path and os.path.exists(event_path):
+        try:
+            with open(event_path, encoding="utf-8") as fh:
+                pr = (json.load(fh) or {}).get("pull_request") or {}
+            number = number or str(pr.get("number") or "")
+            commit = (pr.get("head") or {}).get("sha") or ""
+        except (OSError, ValueError):
+            pass
+    if not token:
+        return None, None, None, "sin token de GitHub"
+    if "/" not in slug:
+        return None, None, None, "sin GITHUB_REPOSITORY"
+    if not str(number).isdigit():
+        return None, None, None, "no es un evento de pull request"
+    if not commit:
+        try:
+            commit = git(repo, "rev-parse", head).strip()
+        except SystemExit:
+            commit = ""
+    api = os.environ.get("GITHUB_API_URL", "https://api.github.com")
+    return (github_pr.GitHubClient(token, slug, api), int(number),
+            commit, None)
 
 
 def main():
@@ -121,6 +173,16 @@ def main():
     notes, extra = layers.collect(repo, symbols, files)
     if extra:
         pkg += "\n\n## Capas extra\n" + extra
+    client, pr_number, commit_sha, gh_reason = pr_context(repo, head)
+    learnings, learnings_error = None, None
+    if client is not None:
+        try:
+            learnings = client.fetch_learnings(pr_number)
+            prompt_extra = github_pr.learnings_prompt(learnings)
+            if prompt_extra:
+                pkg += "\n\n" + prompt_extra
+        except Exception as e:  # aprender nunca bloquea revisar
+            learnings_error = str(e)[:300]
     raw, meta = [], {}
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(names)) as ex:
         futs = [ex.submit(review_one, n, pkg, files, timeout) for n in names]
@@ -141,16 +203,49 @@ def main():
     findings.sort(key=lambda f: (f["severity"],
                                  f.get("exec_filter") == "deprioritized",
                                  -f["confidence"]))
-    kept = [f for f in findings if f["verdict"] != "rejected"]
+    kept_all = [f for f in findings if f["verdict"] != "rejected"]
     severities = {s.strip() for s in fail_on.split(",") if s.strip()}
-    blocking = [f for f in kept if f["severity"] in severities]
+    # Bloquear se decide con TODOS; publicar, con el tope anti-ruido.
+    blocking = [f for f in kept_all if f["severity"] in severities]
+    try:
+        max_findings = int(os.environ.get("INPUT_MAX_FINDINGS", "10"))
+    except ValueError:
+        max_findings = 10
+    kept, omitted = cap_findings(kept_all, max_findings)
+    commentable = {}
+    if kept and (client is not None
+                 or any(f.get("suggestion") for f in kept)):
+        commentable = commentable_lines(repo, base, head)
+    for f in kept:  # sugerencia solo si aplica limpio
+        ok, reason = validate_suggestion(
+            f, file_at(repo, head, f["file"]),
+            commentable.get(f["file"], set()))
+        f["suggestion_valid"] = ok
+        if not ok and f.get("suggestion"):
+            f["suggestion_rejected"] = reason
+            f["suggestion"] = ""
     result = {"verificado": False, "base": base, "head": head,
               "archivos": files, "paquete_chars": len(pkg), "capas": notes,
               "revisores": meta, "refutacion": refute_info,
               "crudos": len(raw), "tras_dedup": len(findings),
-              "rechazados": len(findings) - len(kept),
+              "rechazados": len(findings) - len(kept_all),
               "tests": evidence,
-              "hallazgos": kept, "bloqueantes": len(blocking)}
+              "hallazgos": kept, "hallazgos_totales": len(kept_all),
+              "omitidos_por_ruido": omitted,
+              "bloqueantes": len(blocking),
+              "aprendizajes": learnings,
+              "aprendizajes_error": learnings_error,
+              "github": {"publicado": False, "motivo": gh_reason}}
+    if client is not None:
+        try:
+            counts = github_pr.publish(
+                client, pr_number, commit_sha, kept, commentable,
+                lambda c: summary_md({**result, "github": c}))
+            result["github"] = {"publicado": True, "pr": pr_number,
+                                **counts}
+        except Exception as e:  # publicar no tapa el veredicto
+            result["github"] = {"publicado": False,
+                                "motivo": str(e)[:300]}
     out = os.environ.get("INPUT_OUTPUT", "revisor-pr.json")
     with open(out, "w", encoding="utf-8") as fh:
         json.dump(result, fh, ensure_ascii=False, indent=1)
