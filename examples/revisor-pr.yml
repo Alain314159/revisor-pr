@@ -1,6 +1,8 @@
 # Copia este archivo a .github/workflows/revisor-pr.yml en tu proyecto.
-# Pega tus API keys en Settings > Secrets and variables > Actions.
-# Gratis para empezar: GEMINI_API_KEY (AI Studio) y GLM_API_KEY (Z.ai).
+# Una clave basta: pega GEMINI_API_KEY (gratis en AI Studio) o
+# GLM_API_KEY (gratis en Z.ai) en Settings > Secrets and variables >
+# Actions. El proveedor se detecta solo (reviewers: auto). Con dos
+# claves hay refutacion cruzada entre los dos modelos.
 name: revisor-pr
 on:
   pull_request:
@@ -19,14 +21,8 @@ jobs:
       - uses: Alain314159/revisor-pr@v0.1.0
         with:
           base: origin/${{ github.base_ref }}
-          reviewers: gemini,glm
           fail-on: P1,P2
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GLM_API_KEY: ${{ secrets.GLM_API_KEY }}
-          # Otras IA, si las usas:
-          # OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-          # OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          # ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          # DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
-          # GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          # Segunda clave (opcional, activa la refutacion cruzada):
+          # GLM_API_KEY: ${{ secrets.GLM_API_KEY }}

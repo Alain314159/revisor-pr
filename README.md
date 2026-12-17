@@ -1,38 +1,49 @@
 # revisor-pr
 
-Revisión de código **pre-PR gratuita y BYOK** como GitHub Action
-reutilizable. Dos IA independientes revisan el diff con contexto del
-repositorio, un checklist de bordes obligatorio y refutación cruzada:
-cada modelo intenta refutar los hallazgos del otro y solo sobreviven
-los confirmados o inciertos. Hallazgos falsables P1/P2/P3 en JSON,
-con archivo, línea, escenario concreto, evidencia, arreglo y cómo
-comprobarlo.
+[![CI](https://github.com/Alain314159/revisor-pr/actions/workflows/ci.yml/badge.svg)](https://github.com/Alain314159/revisor-pr/actions/workflows/ci.yml)
+[![MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-[English README](README.en.md)
+**Revisión de código pre-PR gratuita.** Dos IA independientes
+revisan tu diff con contexto del repo y un checklist de bordes
+obligatorio; cada una intenta refutar los hallazgos de la otra y
+solo sobreviven los que aguantan. Hallazgos falsables P1/P2/P3 en
+JSON, con archivo, línea, escenario concreto, evidencia, arreglo y
+cómo comprobarlo. Sin tarjeta, sin trial: **una clave gratuita
+basta** y el proveedor se detecta solo.
 
-## Uso
+[English README](README.en.md) ·
+[Benchmark reproducible](docs/benchmark.md) ·
+[Comparativa honesta vs pago](docs/comparativa.md)
 
-1. Consigue una o dos API keys gratuitas (abajo).
-2. Pégalas en tu repo: **Settings → Secrets and variables → Actions**.
-3. Copia [`examples/revisor-pr.yml`](examples/revisor-pr.yml) a
-   `.github/workflows/revisor-pr.yml`.
+## Empieza en 3 líneas
+
+Pega una clave gratuita en tu repo (**Settings → Secrets and
+variables → Actions**; `GEMINI_API_KEY` de AI Studio o `GLM_API_KEY`
+de Z.ai) y añade a tu workflow:
 
 ```yaml
-- uses: Alain314159/revisor-pr@v0.1.0
-  with:
-    base: origin/${{ github.base_ref }}
-    reviewers: gemini,glm
-    fail-on: P1,P2
-  env:
-    GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-    GLM_API_KEY: ${{ secrets.GLM_API_KEY }}
+      - uses: Alain314159/revisor-pr@v0.1.0
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
 ```
 
-El workflow necesita `permissions: pull-requests: write` para
-publicar en el PR (ver el ejemplo completo).
+Eso es todo: `reviewers: auto` detecta qué claves hay y usa hasta
+dos proveedores. Con una, revisa en solitario; con dos de familias
+distintas, hay refutación cruzada. Workflow completo listo para
+copiar en [`examples/revisor-pr.yml`](examples/revisor-pr.yml), y
+demo sobre este repo en
+[`.github/workflows/demo.yml`](.github/workflows/demo.yml)
+(`workflow_dispatch`, no bloquea nunca).
 
-Cada quien usa **sus propias claves**: ninguna clave vive en este
-repo ni en la Action. Sin claves, la Action no envía código a nadie.
+Lo que recibes en el resumen del job y en `revisor-pr.json`:
+
+> - **P2** `src/player.js:6` Shuffle reproduce excluidas — con
+>   excluidas marcadas, shuffle construye la cola desde `tracks`
+>   sin filtrar *(verdict: confirmed, fuentes: gemini,glm)*
+
+Cada quien usa **sus propias claves** (BYOK): ninguna clave vive en
+este repo ni en la Action. Sin claves, la Action no envía código a
+nadie y falla con un mensaje que dice qué pegar.
 
 ## IA compatibles (BYOK)
 
@@ -62,10 +73,8 @@ repo ni en la Action. Sin claves, la Action no envía código a nadie.
 
 Modelo por proveedor con `<NOMBRE>_MODEL` en `env`
 (ej. `GEMINI_MODEL: gemini-2.5-pro`). `generic` sirve para cualquier
-endpoint OpenAI-compatible: Together, Mistral, xAI, un servidor local…
-
-Con dos o más revisores hay **refutación cruzada**; con uno, los
-hallazgos quedan `uncertain`. Recomendado: dos de familias distintas.
+endpoint OpenAI-compatible. Para forzar proveedores concretos en
+vez de autodetección: `reviewers: gemini,glm`.
 
 ## Cómo revisa
 
@@ -85,57 +94,35 @@ hallazgos quedan `uncertain`. Recomendado: dos de familias distintas.
 4. **Deduplicación y refutación cruzada**: veredicto
    `confirmed` / `uncertain` / `rejected` con evidencia. Desestimar
    exige el camino roto probado, no duda.
-5. **Evidencia ejecutable**: detecta el comando de tests del repo
-   (pytest/unittest, jest/vitest/mocha/node --test, go test, cargo
-   test, Gradle/Maven) y corre **solo los tests afectados** por el
-   diff en sandbox: timeout, entorno sin secretos, HOME temporal,
-   flags offline y red aislada con `unshare -rn` si está disponible.
-   El resultado entra en el paquete antes de revisar y se adjunta a
-   cada hallazgo (`exec`, `exec_evidence`): un test afectado que
-   falla sube la confianza del hallazgo (+0,2); que pase no lo refuta
-   (el test puede no cubrir el borde), solo baja un poco la confianza
-   y deprioriza los de confianza muy baja. Fallos de infraestructura
-   (dependencia ausente, colección, timeout) cuentan como
-   inconclusos y no mueven nada. Desactivable con `run-tests: "false"`;
-   como ejecuta código del repo, usa checkout con
-   `persist-credentials: false`.
-6. **Salida**: `revisor-pr.json`, resumen en el job y outputs
+5. **Salida**: `revisor-pr.json`, resumen en el job y outputs
    `findings` / `blocking`. El job falla si hay bloqueantes según
    `fail-on` (vacío = nunca falla, solo informa).
-6. **Publicación en el PR** (en eventos `pull_request`, desactivable
-   con `inline: "false"`): **una sola review** por corrida con los
-   comentarios inline, deduplicados entre corridas por huella (si ya
-   se publicó, no se repite aunque el hilo esté resuelto) y un
-   **resumen sticky** que se edita en cada corrida en vez de apilar
-   comentarios. Anti-ruido: **máximo 10 hallazgos** publicados
-   (`max-findings`, tope duro 10); el resto solo cuenta en el
-   resumen, y bloquear se decide con todos. Hallazgos fuera del diff
-   van solo en el resumen (GitHub no acepta inline ahí). Las
-   **sugerencias aplicables** (botón "Apply suggestion") solo se
-   publican si validan limpio: rango completo dentro del diff y del
-   archivo, texto distinto del original, sin vallas y, en Python,
-   el archivo sigue compilando tras aplicarlas. En la siguiente
-   corrida, las **reacciones** (👎 = probable falso positivo) y los
-   **hilos resueltos** de comentarios propios se resumen como
-   aprendizajes y entran en el paquete de revisión. En PRs de forks
-   el token es de solo lectura: no se publica y el motivo queda en
-   el JSON, sin tapar el veredicto.
 
 Capas opcionales si están instaladas en el runner: `ast-grep`
-(referencias estructurales), `index.scip` (scip-typescript) y
-cliente LSP headless de Volar v2 (Vue) y Kotlin con call
-hierarchy/references y grafo con confianza por arista (exacta
-LSP vs heurística; los timeouts degradan, nunca bloquean). Ver
+(referencias estructurales) y detección de `index.scip`
+(scip-typescript), Volar y Kotlin LSP. Ver
 [docs/capas.md](docs/capas.md). La capa siempre activa es el paquete
 determinista.
+
+## Mídelo tú mismo
+
+Backtest público y reproducible: 20 casos con fallos
+plantados/conocidos y casos limpios, recall/precisión por proveedor
+en solitario y del combo con refutación, con intervalos de
+confianza. Sin claves, `--dry-run` valida el dataset y cuenta las
+llamadas. Metodología y límites en
+[docs/benchmark.md](docs/benchmark.md); comparación con
+CodeRabbit/Greptile/Qodo/Copilot/Bugbot en
+[docs/comparativa.md](docs/comparativa.md).
 
 ## Privacidad
 
 El diff y el contexto salen hacia el proveedor de IA que configures,
 con tu clave. Los niveles gratuitos de algunos proveedores pueden
 usar los datos para mejorar sus productos: úsalo en repos públicos o
-con proveedores cuya política aceptes. Nunca pegues claves en el
-código; solo en secrets.
+con proveedores cuya política aceptes, o apunta a un modelo local
+con `ollama` y el código no sale del runner. Nunca pegues claves en
+el código; solo en secrets.
 
 ## Entradas
 
@@ -143,24 +130,23 @@ código; solo en secrets.
 |---|---|---|
 | `base` | `origin/main` | Ref base del diff |
 | `head` | `HEAD` | Ref a revisar |
-| `reviewers` | `gemini,glm` | Proveedores separados por coma |
+| `reviewers` | `auto` | `auto` detecta claves en secrets (máx. 2); o lista `gemini,glm` |
 | `fail-on` | `P1,P2` | Severidades que hacen fallar el job |
 | `budget` | `42000` | Caracteres del paquete de contexto |
 | `timeout` | `240` | Segundos por llamada a la IA |
 | `output` | `revisor-pr.json` | Ruta del JSON |
-| `lsp-timeout` | `120` | Presupuesto total LSP (Volar/Kotlin), s; 0 lo desactiva |
-| `run-tests` | `true` | Tests afectados en sandbox como evidencia |
-| `test-timeout` | `300` | Timeout total de esos tests, segundos |
-| `inline` | `true` | Publicar inline + resumen sticky en el PR |
-| `max-findings` | `10` | Tope anti-ruido (máximo 10) |
-| `github-token` | `github.token` | Token para publicar en el PR |
 
 ## Honestidad
 
-Esto es una red, no una garantía: ningún revisor IA caza todo.
-Precisión y recall dependen de los modelos que conectes. Los
-hallazgos llegan marcados `verificado: false`; adjudícalos antes de
-corregir. Sin dependencias: Python 3.12 stdlib en el runner.
+Esto es una red, no una garantía: ningún revisor IA caza todo, y
+todavía no hay cifras de benchmark publicadas (el backtest está
+listo para correr con claves reales; hasta entonces, cualquier
+recall que veas de este proyecto sería inventado). Precisión y
+recall dependen de los modelos que conectes. Los hallazgos llegan
+marcados `verificado: false`; adjudícalos antes de corregir. Sin
+dependencias: Python 3.12 stdlib en el runner. Sin comentarios
+inline, sin chat, sin soporte: si necesitas eso, la
+[comparativa](docs/comparativa.md) dice qué pagar.
 
 ## Licencia
 

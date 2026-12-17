@@ -1,0 +1,45 @@
+# Demo de revisor-pr sobre este mismo repo.
+# Con UNA clave en secrets (GEMINI_API_KEY o GLM_API_KEY) revisa el PR
+# o el ultimo commit; sin clave se salta limpio y explica que falta.
+# No bloquea nunca (fail-on vacio): es una demo, no una puerta.
+name: demo
+on:
+  workflow_dispatch:
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: demo-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  demo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: claves
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GLM_API_KEY: ${{ secrets.GLM_API_KEY }}
+        run: |
+          if [ -n "$GEMINI_API_KEY" ] || [ -n "$GLM_API_KEY" ]; then
+            echo "hay=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "hay=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Demo sin clave: pega GEMINI_API_KEY o GLM_API_KEY en Settings > Secrets and variables > Actions y relanza. Una clave basta; el proveedor se detecta solo."
+          fi
+      - if: steps.claves.outputs.hay == 'true'
+        uses: ./
+        with:
+          base: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || 'HEAD~1' }}
+          fail-on: ""
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GLM_API_KEY: ${{ secrets.GLM_API_KEY }}
+      - if: steps.claves.outputs.hay == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: revisor-pr-demo
+          path: revisor-pr.json
+          if-no-files-found: ignore

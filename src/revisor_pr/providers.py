@@ -190,3 +190,43 @@ def call(name, prompt, timeout=240):
             return None, round(time.time() - start, 1), \
                 f"{type(e).__name__}: {e}"[:300]
     return None, round(time.time() - start, 1), "sin respuesta"
+
+
+# Variables que deben estar presentes para que un proveedor cuente como
+# configurado en modo auto. Ollama no lleva clave: solo cuenta si el
+# usuario apunta explicitamente a su servidor.
+KEY_ENVS = {
+    "gemini": ("GEMINI_API_KEY",),
+    "anthropic": ("ANTHROPIC_API_KEY",),
+    "azure": ("AZURE_OPENAI_API_KEY", "AZURE_OPENAI_ENDPOINT",
+              "AZURE_OPENAI_DEPLOYMENT"),
+    "bedrock": ("AWS_BEDROCK_API_KEY",),
+    "generic": ("AI_API_KEY", "AI_BASE_URL", "AI_MODEL"),
+    "ollama": ("OLLAMA_BASE_URL",),
+    **{name: (env,) for name, (env, _b, _m) in COMPAT.items()
+       if name != "ollama"},
+}
+# Orden de preferencia en auto: gratuitos primero, familias distintas.
+AUTO_ORDER = ("gemini", "glm", "groq", "cerebras", "openrouter",
+              "mistral", "cohere", "sambanova", "nvidia",
+              "huggingface", "deepseek", "openai", "anthropic",
+              "together", "fireworks", "xai", "perplexity", "ollama",
+              "azure", "bedrock", "generic")
+
+
+def has_key(name, env=None):
+    env = os.environ if env is None else env
+    if name == "glm" and env.get("ZAI_API_KEY"):
+        return True
+    return all(env.get(v) for v in KEY_ENVS.get(name, ()))
+
+
+def detect(env=None, limit=2):
+    """Proveedores con clave presente, en orden de preferencia.
+
+    Una sola clave basta (revision en solitario); con dos hay
+    refutacion cruzada. Se corta en `limit` para no gastar cuota de
+    todos los secrets que el repo tenga por otros motivos.
+    """
+    found = [n for n in AUTO_ORDER if has_key(n, env)]
+    return found[:limit] if limit else found

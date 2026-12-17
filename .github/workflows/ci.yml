@@ -17,6 +17,8 @@ jobs:
           python-version: "3.12"
       - name: Tests
         run: python3 -m unittest discover -s tests -v
+      - name: Dataset del benchmark valido (sin claves)
+        run: PYTHONPATH=src python3 -m revisor_pr.bench --dry-run --reviewers gemini,glm
       - name: La Action se carga (sin claves, debe fallar limpio)
         uses: ./
         with:

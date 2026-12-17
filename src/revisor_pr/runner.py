@@ -16,8 +16,9 @@ from .core import (REFUTE_PROMPT, REVIEW_PROMPT, build_package,
                    parse_json, valid_finding, validate_suggestion)
 
 
-def review_one(name, pkg, files, timeout):
-    text, secs, err = providers.call(name, REVIEW_PROMPT + pkg, timeout)
+def review_one(name, pkg, files, timeout, call_fn=None):
+    call_fn = call_fn or providers.call
+    text, secs, err = call_fn(name, REVIEW_PROMPT + pkg, timeout)
     data = parse_json(text)
     findings = []
     if data:
@@ -29,7 +30,8 @@ def review_one(name, pkg, files, timeout):
     return name, findings, secs, err, bool(data)
 
 
-def refute(findings, pkg, timeout, names):
+def refute(findings, pkg, timeout, names, call_fn=None):
+    call_fn = call_fn or providers.call
     groups = {n: [] for n in names}
     for i, f in enumerate(findings):
         others = [n for n in names if n not in f["sources"]] or names
@@ -43,7 +45,7 @@ def refute(findings, pkg, timeout, names):
                              ("file", "line", "severity", "title",
                               "scenario", "evidence")}} for i in idxs],
             ensure_ascii=False)
-        text, secs, err = providers.call(
+        text, secs, err = call_fn(
             name, REFUTE_PROMPT + "## Hallazgos\n" + payload +
             "\n\n## Paquete\n" + pkg, timeout)
         data = parse_json(text)
@@ -149,12 +151,21 @@ def main():
     budget = int(os.environ.get("INPUT_BUDGET", "42000"))
     timeout = int(os.environ.get("INPUT_TIMEOUT", "240"))
     fail_on = os.environ.get("INPUT_FAIL_ON", "P1,P2")
-    names = [n.strip() for n in
-             os.environ.get("INPUT_REVIEWERS", "gemini,glm").split(",")
-             if n.strip() in providers.PROVIDERS]
+    raw_names = os.environ.get("INPUT_REVIEWERS", "auto").strip()
+    if raw_names in ("", "auto"):
+        # Una clave basta: se usan los proveedores con secret presente
+        # (maximo dos; con dos hay refutacion cruzada).
+        names = providers.detect()
+    else:
+        names = [n.strip() for n in raw_names.split(",")
+                 if n.strip() in providers.PROVIDERS]
     if not names:
-        print("::error::sin revisores validos (gemini,glm)")
+        print("::error::sin revisores: pega UNA clave en secrets "
+              "(ej. GEMINI_API_KEY o GLM_API_KEY) y deja reviewers: auto, "
+              "o nombra proveedores validos en reviewers")
         return 1
+    print(f"revisores: {','.join(names)}"
+          + (" (solitario, sin refutacion)" if len(names) == 1 else ""))
     pkg, files = build_package(repo, base, head, budget)
     import re
     symbols = []

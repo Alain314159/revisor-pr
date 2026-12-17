@@ -83,4 +83,4 @@ AGP en proyectos recientes; por eso Kotlin va por LSP.
 ## Hoja de ruta
 
 - Comentarios inline en el PR (hoy: JSON + resumen del job).
-- Backtest público de precisión/recall por proveedor.
+- Backtest público de precisión/recall por proveedor: hecho, ver [benchmark.md](benchmark.md).
