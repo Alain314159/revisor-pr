@@ -1,0 +1,127 @@
+"""Proveedores BYOK: cada quien pega su API key en secrets de su repo.
+Ninguna clave vive en este repo ni en la Action.
+
+Soportados (clave por entorno -> modelo por defecto, cambiable):
+  GEMINI_API_KEY     gemini-2.5-flash      (gratis con cuota)
+  GLM_API_KEY        glm-4.7-flash         (gratis, Z.ai)
+  OPENROUTER_API_KEY openrouter/free       (modelos :free)
+  OPENAI_API_KEY     gpt-4o-mini
+  ANTHROPIC_API_KEY  claude-haiku-4-5
+  DEEPSEEK_API_KEY   deepseek-chat
+  GROQ_API_KEY       llama-3.3-70b-versatile (gratis con cuota)
+  AI_API_KEY + AI_BASE_URL + AI_MODEL: cualquier endpoint
+  OpenAI-compatible (Together, Mistral, xAI, local, etc.)
+
+Modelo por proveedor: <NOMBRE>_MODEL. Solo stdlib.
+"""
+import json
+import os
+import time
+import urllib.error
+import urllib.request
+
+
+def _post(url, payload, headers, timeout):
+    req = urllib.request.Request(
+        url, data=json.dumps(payload).encode(),
+        headers={"Content-Type": "application/json", **headers},
+        method="POST")
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read().decode())
+
+
+def _openai_compat(base_url, key, model, prompt, timeout):
+    data = _post(base_url.rstrip("/") + "/chat/completions",
+                 {"model": model, "temperature": 0.2,
+                  "messages": [{"role": "user", "content": prompt}]},
+                 {"Authorization": f"Bearer {key}"}, timeout)
+    return data["choices"][0]["message"]["content"], None
+
+
+# nombre: (env clave, base_url, modelo defecto)
+COMPAT = {
+    "glm": ("GLM_API_KEY", "https://api.z.ai/api/paas/v4", "glm-4.7-flash"),
+    "openrouter": ("OPENROUTER_API_KEY", "https://openrouter.ai/api/v1",
+                   "openrouter/free"),
+    "openai": ("OPENAI_API_KEY", "https://api.openai.com/v1", "gpt-4o-mini"),
+    "deepseek": ("DEEPSEEK_API_KEY", "https://api.deepseek.com/v1",
+                 "deepseek-chat"),
+    "groq": ("GROQ_API_KEY", "https://api.groq.com/openai/v1",
+             "llama-3.3-70b-versatile"),
+}
+
+
+def _make_compat(name):
+    env_key, base, default_model = COMPAT[name]
+
+    def fn(prompt, timeout=240):
+        key = os.environ.get(env_key) or (
+            os.environ.get("ZAI_API_KEY", "") if name == "glm" else "")
+        if not key:
+            return None, f"sin {env_key}"
+        model = os.environ.get(name.upper() + "_MODEL", default_model)
+        return _openai_compat(base, key, model, prompt, timeout)
+    return fn
+
+
+def gemini(prompt, timeout=240):
+    key = os.environ.get("GEMINI_API_KEY", "")
+    if not key:
+        return None, "sin GEMINI_API_KEY"
+    model = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+    url = ("https://generativelanguage.googleapis.com/v1beta/models/"
+           f"{model}:generateContent")
+    data = _post(url, {"contents": [{"parts": [{"text": prompt}]}],
+                       "generationConfig": {"temperature": 0.2}},
+                 {"x-goog-api-key": key}, timeout)
+    parts = data["candidates"][0]["content"]["parts"]
+    return "".join(p.get("text", "") for p in parts), None
+
+
+def anthropic(prompt, timeout=240):
+    key = os.environ.get("ANTHROPIC_API_KEY", "")
+    if not key:
+        return None, "sin ANTHROPIC_API_KEY"
+    model = os.environ.get("ANTHROPIC_MODEL", "claude-haiku-4-5")
+    data = _post("https://api.anthropic.com/v1/messages",
+                 {"model": model, "max_tokens": 4096, "temperature": 0.2,
+                  "messages": [{"role": "user", "content": prompt}]},
+                 {"x-api-key": key, "anthropic-version": "2023-06-01"},
+                 timeout)
+    return "".join(b.get("text", "") for b in data["content"]
+                   if b.get("type") == "text"), None
+
+
+def generic(prompt, timeout=240):
+    key = os.environ.get("AI_API_KEY", "")
+    base = os.environ.get("AI_BASE_URL", "")
+    model = os.environ.get("AI_MODEL", "")
+    if not (key and base and model):
+        return None, "generic necesita AI_API_KEY, AI_BASE_URL y AI_MODEL"
+    return _openai_compat(base, key, model, prompt, timeout)
+
+
+PROVIDERS = {"gemini": gemini, "anthropic": anthropic, "generic": generic,
+             **{name: _make_compat(name) for name in COMPAT}}
+
+
+def call(name, prompt, timeout=240):
+    """(texto, segundos, error). Reintenta 429/503 con espera corta."""
+    start = time.time()
+    fn = PROVIDERS[name]
+    for attempt in (1, 2, 3):
+        try:
+            text, err = fn(prompt, timeout)
+            if text:
+                return text.strip(), round(time.time() - start, 1), None
+            return None, round(time.time() - start, 1), err
+        except urllib.error.HTTPError as e:
+            body = e.read().decode(errors="replace")[-300:]
+            if e.code in (429, 503) and attempt < 3:
+                time.sleep(10 if attempt == 1 else 30)
+                continue
+            return None, round(time.time() - start, 1), f"HTTP {e.code}: {body}"
+        except Exception as e:
+            return None, round(time.time() - start, 1), \
+                f"{type(e).__name__}: {e}"[:300]
+    return None, round(time.time() - start, 1), "sin respuesta"

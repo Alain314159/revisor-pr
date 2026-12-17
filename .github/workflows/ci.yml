@@ -1,0 +1,28 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Tests
+        run: python3 -m unittest discover -s tests -v
+      - name: La Action se carga (sin claves, debe fallar limpio)
+        uses: ./
+        with:
+          base: HEAD~1
+          reviewers: gemini
+          fail-on: ""
+        env:
+          GEMINI_API_KEY: ""
+        continue-on-error: true

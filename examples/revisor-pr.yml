@@ -1,0 +1,29 @@
+# Copia este archivo a .github/workflows/revisor-pr.yml en tu proyecto.
+# Pega tus API keys en Settings > Secrets and variables > Actions.
+# Gratis para empezar: GEMINI_API_KEY (AI Studio) y GLM_API_KEY (Z.ai).
+name: revisor-pr
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: Alain314159/revisor-pr@v0.1.0
+        with:
+          base: origin/${{ github.base_ref }}
+          reviewers: gemini,glm
+          fail-on: P1,P2
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GLM_API_KEY: ${{ secrets.GLM_API_KEY }}
+          # Otras IA, si las usas:
+          # OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          # OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          # ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          # DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          # GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}

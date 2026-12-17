@@ -1,0 +1,62 @@
+name: revisor-pr
+description: >-
+  Revision de codigo pre-PR gratuita y BYOK: dos IA independientes
+  revisan el diff con contexto del repo, checklist de bordes y
+  refutacion cruzada. Hallazgos falsables P1/P2/P3 en JSON.
+author: Alain314159
+branding:
+  icon: eye
+  color: purple
+inputs:
+  base:
+    description: "Ref base del diff (ej. origin/main)"
+    default: origin/main
+  head:
+    description: "Ref a revisar"
+    default: HEAD
+  reviewers:
+    description: >-
+      Proveedores separados por coma: gemini, glm, openrouter, openai,
+      anthropic, deepseek, groq, generic. Cada uno necesita su API key
+      en secrets (ver README). Con dos o mas hay refutacion cruzada.
+    default: gemini,glm
+  fail-on:
+    description: "Severidades que hacen fallar el job (vacio = nunca)"
+    default: P1,P2
+  budget:
+    description: "Presupuesto de caracteres del paquete de contexto"
+    default: "42000"
+  timeout:
+    description: "Timeout por llamada a la IA, segundos"
+    default: "240"
+  output:
+    description: "Ruta del JSON de hallazgos"
+    default: revisor-pr.json
+outputs:
+  findings:
+    description: "Hallazgos que sobrevivieron la refutacion"
+    value: ${{ steps.review.outputs.findings }}
+  blocking:
+    description: "Hallazgos bloqueantes segun fail-on"
+    value: ${{ steps.review.outputs.blocking }}
+  output:
+    description: "Ruta del JSON de hallazgos"
+    value: ${{ steps.review.outputs.output }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - id: review
+      shell: bash
+      env:
+        INPUT_BASE: ${{ inputs.base }}
+        INPUT_HEAD: ${{ inputs.head }}
+        INPUT_REVIEWERS: ${{ inputs.reviewers }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        INPUT_BUDGET: ${{ inputs.budget }}
+        INPUT_TIMEOUT: ${{ inputs.timeout }}
+        INPUT_OUTPUT: ${{ inputs.output }}
+        INPUT_REPO: ${{ github.workspace }}
+      run: PYTHONPATH="${{ github.action_path }}/src" python3 -m revisor_pr.runner
