@@ -291,7 +291,13 @@ def classify(plan_name, exit_code, output, timed_out):
 def run_plan(repo, plan, timeout):
     """Corre un plan en sandbox. Nunca lanza; devuelve evidencia."""
     start = time.time()
-    isolated = bool(shutil.which("unshare"))
+    isolated = False
+    if shutil.which("unshare"):
+        try:
+            isolated = subprocess.run(["unshare", "-rn", "--", "true"],
+                capture_output=True, timeout=5).returncode == 0
+        except Exception:
+            isolated = False
     argv = (["unshare", "-rn", "--"] if isolated else []) + plan["argv"]
     with tempfile.TemporaryDirectory(prefix="revisor-pr-") as home:
         try:
