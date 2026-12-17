@@ -48,6 +48,29 @@ COMPAT = {
                  "deepseek-chat"),
     "groq": ("GROQ_API_KEY", "https://api.groq.com/openai/v1",
              "llama-3.3-70b-versatile"),
+    "mistral": ("MISTRAL_API_KEY", "https://api.mistral.ai/v1",
+                "mistral-small-latest"),
+    "cohere": ("COHERE_API_KEY", "https://api.cohere.com/compatibility/v1",
+               "command-r-08-2024"),
+    "together": ("TOGETHER_API_KEY", "https://api.together.xyz/v1",
+                 "meta-llama/Llama-3.3-70B-Instruct-Turbo"),
+    "fireworks": ("FIREWORKS_API_KEY",
+                  "https://api.fireworks.ai/inference/v1",
+                  "accounts/fireworks/models/llama-v3p3-70b-instruct"),
+    "cerebras": ("CEREBRAS_API_KEY", "https://api.cerebras.ai/v1",
+                 "llama-3.3-70b"),
+    "sambanova": ("SAMBANOVA_API_KEY", "https://api.sambanova.ai/v1",
+                  "Meta-Llama-3.3-70B-Instruct"),
+    "nvidia": ("NVIDIA_API_KEY", "https://integrate.api.nvidia.com/v1",
+               "meta/llama-3.3-70b-instruct"),
+    "huggingface": ("HF_TOKEN", "https://router.huggingface.co/v1",
+                    "meta-llama/Llama-3.3-70B-Instruct"),
+    "xai": ("XAI_API_KEY", "https://api.x.ai/v1", "grok-3-mini"),
+    "perplexity": ("PERPLEXITY_API_KEY", "https://api.perplexity.ai",
+                   "sonar"),
+    # Ollama/self-hosted: base y modelo por entorno, clave opcional.
+    "ollama": ("OLLAMA_API_KEY", "http://localhost:11434/v1",
+               "qwen2.5-coder:7b"),
 }
 
 
@@ -57,11 +80,52 @@ def _make_compat(name):
     def fn(prompt, timeout=240):
         key = os.environ.get(env_key) or (
             os.environ.get("ZAI_API_KEY", "") if name == "glm" else "")
-        if not key:
+        if not key and name != "ollama":
             return None, f"sin {env_key}"
         model = os.environ.get(name.upper() + "_MODEL", default_model)
-        return _openai_compat(base, key, model, prompt, timeout)
+        url = os.environ.get(name.upper() + "_BASE_URL", base)
+        return _openai_compat(url, key or "ollama", model, prompt, timeout)
     return fn
+
+
+def azure(prompt, timeout=240):
+    """Azure OpenAI: AZURE_OPENAI_API_KEY, AZURE_OPENAI_ENDPOINT
+    (https://tu-recurso.openai.azure.com), AZURE_OPENAI_DEPLOYMENT."""
+    key = os.environ.get("AZURE_OPENAI_API_KEY", "")
+    endpoint = os.environ.get("AZURE_OPENAI_ENDPOINT", "").rstrip("/")
+    deployment = os.environ.get("AZURE_OPENAI_DEPLOYMENT", "")
+    if not (key and endpoint and deployment):
+        return None, ("azure necesita AZURE_OPENAI_API_KEY, "
+                      "AZURE_OPENAI_ENDPOINT y AZURE_OPENAI_DEPLOYMENT")
+    version = os.environ.get("AZURE_OPENAI_API_VERSION", "2024-10-21")
+    url = (f"{endpoint}/openai/deployments/{deployment}"
+           f"/chat/completions?api-version={version}")
+    data = _post(url, {"temperature": 0.2,
+                       "messages": [{"role": "user", "content": prompt}]},
+                 {"api-key": key}, timeout)
+    return data["choices"][0]["message"]["content"], None
+
+
+def bedrock(prompt, timeout=240):
+    """AWS Bedrock Converse con API key de Bedrock (Bearer).
+    AWS_BEDROCK_API_KEY, AWS_REGION (def. us-east-1),
+    BEDROCK_MODEL (def. anthropic.claude-3-5-haiku-20241022-v1:0)."""
+    key = os.environ.get("AWS_BEDROCK_API_KEY", "")
+    if not key:
+        return None, "sin AWS_BEDROCK_API_KEY"
+    region = os.environ.get("AWS_REGION", "us-east-1")
+    model = os.environ.get(
+        "BEDROCK_MODEL", "anthropic.claude-3-5-haiku-20241022-v1:0")
+    from urllib.parse import quote
+    url = (f"https://bedrock-runtime.{region}.amazonaws.com/model/"
+           f"{quote(model, safe='')}/converse")
+    data = _post(url, {"messages": [{"role": "user",
+                                     "content": [{"text": prompt}]}],
+                       "inferenceConfig": {"temperature": 0.2,
+                                           "maxTokens": 4096}},
+                 {"Authorization": f"Bearer {key}"}, timeout)
+    parts = data["output"]["message"]["content"]
+    return "".join(p.get("text", "") for p in parts), None
 
 
 def gemini(prompt, timeout=240):
@@ -102,6 +166,7 @@ def generic(prompt, timeout=240):
 
 
 PROVIDERS = {"gemini": gemini, "anthropic": anthropic, "generic": generic,
+             "azure": azure, "bedrock": bedrock,
              **{name: _make_compat(name) for name in COMPAT}}
 
 

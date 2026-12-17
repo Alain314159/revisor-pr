@@ -44,7 +44,10 @@ class CoreTest(unittest.TestCase):
 class ProvidersTest(unittest.TestCase):
     def test_all_providers_registered(self):
         for name in ("gemini", "glm", "openrouter", "openai", "anthropic",
-                     "deepseek", "groq", "generic"):
+                     "deepseek", "groq", "generic", "mistral", "cohere",
+                     "together", "fireworks", "cerebras", "sambanova",
+                     "nvidia", "huggingface", "xai", "perplexity",
+                     "ollama", "azure", "bedrock"):
             self.assertIn(name, providers.PROVIDERS)
 
     def test_missing_key_is_error_not_crash(self):

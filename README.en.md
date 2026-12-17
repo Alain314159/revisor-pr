@@ -41,6 +41,19 @@ Action. Without keys, the Action sends your code nowhere.
 | `openai` | `OPENAI_API_KEY` | `gpt-4o-mini` | No |
 | `anthropic` | `ANTHROPIC_API_KEY` | `claude-haiku-4-5` | No |
 | `deepseek` | `DEEPSEEK_API_KEY` | `deepseek-chat` | No |
+| `mistral` | `MISTRAL_API_KEY` | `mistral-small-latest` | Cuota gratuita |
+| `cohere` | `COHERE_API_KEY` | `command-r-08-2024` | Cuota gratuita |
+| `together` | `TOGETHER_API_KEY` | Llama 3.3 70B Turbo | No |
+| `fireworks` | `FIREWORKS_API_KEY` | Llama 3.3 70B | No |
+| `cerebras` | `CEREBRAS_API_KEY` | `llama-3.3-70b` | Cuota gratuita |
+| `sambanova` | `SAMBANOVA_API_KEY` | Llama 3.3 70B | Cuota gratuita |
+| `nvidia` | `NVIDIA_API_KEY` | Llama 3.3 70B (NIM) | Créditos gratis |
+| `huggingface` | `HF_TOKEN` | Llama 3.3 70B | Cuota gratuita |
+| `xai` | `XAI_API_KEY` | `grok-3-mini` | No |
+| `perplexity` | `PERPLEXITY_API_KEY` | `sonar` | No |
+| `ollama` | — (`OLLAMA_BASE_URL`, `OLLAMA_MODEL`) | `qwen2.5-coder:7b` | Local/self-hosted |
+| `azure` | `AZURE_OPENAI_API_KEY` + `AZURE_OPENAI_ENDPOINT` + `AZURE_OPENAI_DEPLOYMENT` | tu deployment | No |
+| `bedrock` | `AWS_BEDROCK_API_KEY` (+ `AWS_REGION`, `BEDROCK_MODEL`) | Claude 3.5 Haiku | No |
 | `generic` | `AI_API_KEY` + `AI_BASE_URL` + `AI_MODEL` | yours | Depends |
 
 Override the model per provider with `<NAME>_MODEL` in `env`.

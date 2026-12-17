@@ -16,7 +16,7 @@ inputs:
     default: HEAD
   reviewers:
     description: >-
-      Proveedores separados por coma: gemini, glm, openrouter, openai,
+      Proveedores separados por coma: gemini, glm, openrouter, openai, mistral, cohere, together, fireworks, cerebras, sambanova, nvidia, huggingface, xai, perplexity, ollama, azure, bedrock,
       anthropic, deepseek, groq, generic. Cada uno necesita su API key
       en secrets (ver README). Con dos o mas hay refutacion cruzada.
     default: gemini,glm
