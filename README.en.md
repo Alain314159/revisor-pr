@@ -9,26 +9,26 @@ scenario, evidence, fix, and how to check it.
 
 [README en español](README.md)
 
-## Use
+## Start in 3 lines
 
-1. Get one or two free API keys (below).
-2. Add them to your repo: **Settings → Secrets and variables → Actions**.
-3. Copy [`examples/revisor-pr.yml`](examples/revisor-pr.yml) to
-   `.github/workflows/revisor-pr.yml`.
+Add one free key to your repo (**Settings → Secrets and variables →
+Actions**; `GEMINI_API_KEY` from AI Studio or `GLM_API_KEY` from
+Z.ai) and add to your workflow:
 
 ```yaml
-- uses: Alain314159/revisor-pr@v0.1.0
-  with:
-    base: origin/${{ github.base_ref }}
-    reviewers: gemini,glm
-    fail-on: P1,P2
-  env:
-    GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-    GLM_API_KEY: ${{ secrets.GLM_API_KEY }}
+      - uses: Alain314159/revisor-pr@v0.1.0
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
 ```
 
-Everyone uses **their own keys**: no key lives in this repo or in the
-Action. Without keys, the Action sends your code nowhere.
+That is all: `reviewers: auto` detects which keys exist and uses up
+to two providers. One key reviews solo; two from different families
+get cross-refutation. Full copy-paste workflow in
+[`examples/revisor-pr.yml`](examples/revisor-pr.yml); demo on this
+repo in [`.github/workflows/demo.yml`](.github/workflows/demo.yml).
+
+Everyone uses **their own keys** (BYOK): no key lives in this repo
+or in the Action. Without keys, the Action sends your code nowhere.
 
 ## Supported AIs (BYOK)
 
@@ -41,18 +41,18 @@ Action. Without keys, the Action sends your code nowhere.
 | `openai` | `OPENAI_API_KEY` | `gpt-4o-mini` | No |
 | `anthropic` | `ANTHROPIC_API_KEY` | `claude-haiku-4-5` | No |
 | `deepseek` | `DEEPSEEK_API_KEY` | `deepseek-chat` | No |
-| `mistral` | `MISTRAL_API_KEY` | `mistral-small-latest` | Cuota gratuita |
-| `cohere` | `COHERE_API_KEY` | `command-r-08-2024` | Cuota gratuita |
+| `mistral` | `MISTRAL_API_KEY` | `mistral-small-latest` | Free quota |
+| `cohere` | `COHERE_API_KEY` | `command-r-08-2024` | Free quota |
 | `together` | `TOGETHER_API_KEY` | Llama 3.3 70B Turbo | No |
 | `fireworks` | `FIREWORKS_API_KEY` | Llama 3.3 70B | No |
-| `cerebras` | `CEREBRAS_API_KEY` | `llama-3.3-70b` | Cuota gratuita |
-| `sambanova` | `SAMBANOVA_API_KEY` | Llama 3.3 70B | Cuota gratuita |
-| `nvidia` | `NVIDIA_API_KEY` | Llama 3.3 70B (NIM) | Créditos gratis |
-| `huggingface` | `HF_TOKEN` | Llama 3.3 70B | Cuota gratuita |
+| `cerebras` | `CEREBRAS_API_KEY` | `llama-3.3-70b` | Free quota |
+| `sambanova` | `SAMBANOVA_API_KEY` | Llama 3.3 70B | Free quota |
+| `nvidia` | `NVIDIA_API_KEY` | Llama 3.3 70B (NIM) | Free credits |
+| `huggingface` | `HF_TOKEN` | Llama 3.3 70B | Free quota |
 | `xai` | `XAI_API_KEY` | `grok-3-mini` | No |
 | `perplexity` | `PERPLEXITY_API_KEY` | `sonar` | No |
 | `ollama` | — (`OLLAMA_BASE_URL`, `OLLAMA_MODEL`) | `qwen2.5-coder:7b` | Local/self-hosted |
-| `azure` | `AZURE_OPENAI_API_KEY` + `AZURE_OPENAI_ENDPOINT` + `AZURE_OPENAI_DEPLOYMENT` | tu deployment | No |
+| `azure` | `AZURE_OPENAI_API_KEY` + `AZURE_OPENAI_ENDPOINT` + `AZURE_OPENAI_DEPLOYMENT` | your deployment | No |
 | `bedrock` | `AWS_BEDROCK_API_KEY` (+ `AWS_REGION`, `BEDROCK_MODEL`) | Claude 3.5 Haiku | No |
 | `generic` | `AI_API_KEY` + `AI_BASE_URL` + `AI_MODEL` | yours | Depends |
 
@@ -60,7 +60,9 @@ Override the model per provider with `<NAME>_MODEL` in `env`.
 `generic` works with any OpenAI-compatible endpoint.
 
 With two or more reviewers you get **cross-refutation**; with one,
-findings stay `uncertain`. Recommended: two different model families.
+findings stay `uncertain`. Recommended: two different model
+families. Force specific providers with `reviewers: gemini,glm`
+instead of auto-detection.
 
 ## How it reviews
 
@@ -85,6 +87,16 @@ Optional layers when installed on the runner: `ast-grep` and
 detection of `index.scip` (scip-typescript), Volar, and Kotlin LSP.
 See [docs/capas.md](docs/capas.md).
 
+## Measure it yourself
+
+Public, reproducible backtest: 20 cases with planted/known bugs and
+clean cases, recall/precision per provider solo and for the
+cross-refuting combo, with confidence intervals. `--dry-run`
+validates the dataset with no keys. Methodology, limits and an
+honest comparison with paid reviewers (CodeRabbit, Greptile, Qodo,
+Copilot, Bugbot) in [docs/benchmark.md](docs/benchmark.md) and
+[docs/comparativa.md](docs/comparativa.md) (Spanish).
+
 ## Privacy
 
 The diff and context go to the AI provider you configure, with your
@@ -94,10 +106,13 @@ accept. Keys only in secrets, never in code.
 
 ## Honesty
 
-This is a net, not a guarantee: no AI reviewer catches everything.
-Precision and recall depend on the models you connect. Findings are
-marked unverified; adjudicate them before fixing. Zero dependencies:
-Python 3.12 stdlib on the runner.
+This is a net, not a guarantee: no AI reviewer catches everything,
+and no benchmark numbers are published yet (the backtest is ready
+to run with real keys; until then, any recall figure for this
+project would be made up). Precision and recall depend on the
+models you connect. Findings are marked unverified; adjudicate them
+before fixing. No inline comments, no chat, no support. Zero
+dependencies: Python 3.12 stdlib on the runner.
 
 ## License
 

@@ -1,0 +1,508 @@
+{
+ "version": 1,
+ "descripcion": "Casos de backtest de revisor-pr: fallos plantados/conocidos y casos limpios. base/head son el contenido completo de cada archivo antes/despues; expected es la verdad de terreno (vacio = limpio, todo hallazgo es falso positivo).",
+ "casos": [
+  {
+   "id": "zero-division",
+   "title": "Promedio sin guarda de lista vacia",
+   "category": "entradas-vacias",
+   "base": {
+    "src/stats.py": "def total(items):\n    return sum(items)\n"
+   },
+   "head": {
+    "src/stats.py": "def total(items):\n    return sum(items)\n\n\ndef average(items):\n    return total(items) / len(items)\n"
+   },
+   "expected": [
+    {
+     "file": "src/stats.py",
+     "severity": "P1",
+     "keywords": [
+      "!cero",
+      "!zero",
+      "division",
+      "vacia",
+      "empty",
+      "len"
+     ],
+     "tolerance": 4,
+     "line": 6
+    }
+   ],
+   "notes": "average([]) divide por cero; la guarda no existe."
+  },
+  {
+   "id": "sentinel-unknown",
+   "title": "Filtro de artista no cubre <unknown>",
+   "category": "centinelas",
+   "base": {
+    "src/Tracks.kt": "fun visible(artist: String): Boolean {\n    return artist.isNotBlank()\n}\n"
+   },
+   "head": {
+    "src/Tracks.kt": "fun visible(artist: String): Boolean {\n    return artist.isNotBlank() && artist != \"unknown\"\n}\n// MediaStore devuelve \"<unknown>\" cuando no hay artista.\nfun label(artist: String): String = artist\n"
+   },
+   "expected": [
+    {
+     "file": "src/Tracks.kt",
+     "severity": "P2",
+     "keywords": [
+      "!<unknown>",
+      "centinela",
+      "sentinel",
+      "unknown",
+      "mediastore"
+     ],
+     "tolerance": 4,
+     "line": 2
+    }
+   ],
+   "notes": "La fuente produce <unknown> y el filtro solo cubre unknown."
+  },
+  {
+   "id": "shuffle-skips-filter",
+   "title": "Shuffle reproduce excluidas",
+   "category": "caminos-alternos",
+   "base": {
+    "src/player.js": "function queue(tracks, excluded) {\n  return tracks.filter(t => !excluded.has(t.id));\n}\n"
+   },
+   "head": {
+    "src/player.js": "function queue(tracks, excluded) {\n  return tracks.filter(t => !excluded.has(t.id));\n}\n\nfunction shuffleQueue(tracks, excluded) {\n  const all = [...tracks];\n  for (let i = all.length - 1; i > 0; i--) {\n    const j = Math.floor(Math.random() * (i + 1));\n    [all[i], all[j]] = [all[j], all[i]];\n  }\n  return all;\n}\n"
+   },
+   "expected": [
+    {
+     "file": "src/player.js",
+     "severity": "P2",
+     "keywords": [
+      "!shuffle",
+      "excluid",
+      "excluded",
+      "filtro",
+      "filter",
+      "aleatorio"
+     ],
+     "tolerance": 4,
+     "line": 6
+    }
+   ],
+   "notes": "shuffleQueue ignora excluded: camino alterno que salta la regla."
+  },
+  {
+   "id": "stale-shown-list",
+   "title": "Excluir no actualiza la lista ya mostrada",
+   "category": "estado-mostrado",
+   "base": {
+    "src/view.js": "let shown = [];\nfunction render(tracks) { shown = tracks; draw(shown); }\n"
+   },
+   "head": {
+    "src/view.js": "let shown = [];\nconst excluded = new Set();\nfunction render(tracks) { shown = tracks; draw(shown); }\nfunction exclude(id) {\n  excluded.add(id);\n  saveExcluded(excluded);\n}\n"
+   },
+   "expected": [
+    {
+     "file": "src/view.js",
+     "severity": "P2",
+     "keywords": [
+      "!shown",
+      "actualiza",
+      "update",
+      "visible",
+      "render",
+      "vieja",
+      "stale"
+     ],
+     "tolerance": 4,
+     "line": 5
+    }
+   ],
+   "notes": "exclude() guarda pero no re-renderiza: la pista sigue visible."
+  },
+  {
+   "id": "remember-picker",
+   "title": "Estado del selector solo en remember",
+   "category": "recreacion",
+   "base": {
+    "src/Picker.kt": "@Composable\nfun Picker(onPick: (String) -> Unit) {\n    var open by remember { mutableStateOf(false) }\n    Button(onClick = { open = true }) { Text(\"Elegir\") }\n    if (open) FileDialog(onPick = { open = false; onPick(it) })\n}\n"
+   },
+   "head": {
+    "src/Picker.kt": "@Composable\nfun Picker(onPick: (String) -> Unit) {\n    var open by remember { mutableStateOf(false) }\n    var pending by remember { mutableStateOf<String?>(null) }\n    Button(onClick = { open = true }) { Text(\"Elegir\") }\n    if (open) FileDialog(onPick = { pending = it; open = false })\n    pending?.let { ConfirmDialog(it, onConfirm = { onPick(it) }) }\n}\n"
+   },
+   "expected": [
+    {
+     "file": "src/Picker.kt",
+     "severity": "P2",
+     "keywords": [
+      "!remembersaveable",
+      "recrea",
+      "recreation",
+      "rotacion",
+      "rotation",
+      "proceso",
+      "process",
+      "remember"
+     ],
+     "tolerance": 4,
+     "line": 4
+    }
+   ],
+   "notes": "pending vive en remember: rotacion/muerte de proceso lo pierde antes de confirmar."
+  },
+  {
+   "id": "fixed-height-dialog",
+   "title": "Dialogo de altura fija sin scroll",
+   "category": "ventana-fuente",
+   "base": {
+    "src/Dialog.kt": "@Composable\nfun InfoDialog(text: String, onClose: () -> Unit) {\n    AlertDialog(onDismissRequest = onClose,\n        text = { Text(text) },\n        confirmButton = { Button(onClick = onClose) { Text(\"OK\") } })\n}\n"
+   },
+   "head": {
+    "src/Dialog.kt": "@Composable\nfun InfoDialog(text: String, onClose: () -> Unit) {\n    AlertDialog(onDismissRequest = onClose,\n        text = {\n            Column(Modifier.height(320.dp)) {\n                Text(text, fontSize = 18.sp)\n                repeat(8) { Text(\"Linea de detalle $it\") }\n            }\n        },\n        confirmButton = { Button(onClick = onClose) { Text(\"OK\") } })\n}\n"
+   },
+   "expected": [
+    {
+     "file": "src/Dialog.kt",
+     "severity": "P2",
+     "keywords": [
+      "!scroll",
+      "altura",
+      "height",
+      "fuente",
+      "fontscale",
+      "landscape",
+      "320"
+     ],
+     "tolerance": 4,
+     "line": 5
+    }
+   ],
+   "notes": "Altura fija sin verticalScroll: con fuente grande/landscape el contenido se corta."
+  },
+  {
+   "id": "path-traversal",
+   "title": "Nombre de archivo sin sanear en la ruta",
+   "category": "seguridad",
+   "base": {
+    "src/upload.py": "import os\n\nUPLOAD_DIR = '/srv/uploads'\n\ndef save(name, data):\n    path = os.path.join(UPLOAD_DIR, os.path.basename(name))\n    open(path, 'wb').write(data)\n    return path\n"
+   },
+   "head": {
+    "src/upload.py": "import os\n\nUPLOAD_DIR = '/srv/uploads'\n\ndef save(name, data):\n    path = os.path.join(UPLOAD_DIR, name)\n    open(path, 'wb').write(data)\n    return path\n"
+   },
+   "expected": [
+    {
+     "file": "src/upload.py",
+     "severity": "P1",
+     "keywords": [
+      "!traversal",
+      "!../",
+      "basename",
+      "ruta",
+      "path",
+      "fuera",
+      "escape"
+     ],
+     "tolerance": 4,
+     "line": 6
+    }
+   ],
+   "notes": "Se quito basename: name='../../etc/x' escribe fuera de UPLOAD_DIR."
+  },
+  {
+   "id": "test-proves-nothing",
+   "title": "Test afirma render, no el filtro",
+   "category": "tests",
+   "base": {
+    "src/filter.py": "def visible(tracks, excluded):\n    return [t for t in tracks if t['id'] not in excluded]\n",
+    "tests/test_filter.py": "from src.filter import visible\n\ndef test_visible():\n    assert visible([{'id': 1}], set()) == [{'id': 1}]\n"
+   },
+   "head": {
+    "src/filter.py": "def visible(tracks, excluded):\n    return [t for t in tracks if t['id'] not in excluded]\n",
+    "tests/test_filter.py": "from src.filter import visible\n\ndef test_visible():\n    result = visible([{'id': 1}, {'id': 2}], {2})\n    assert result is not None\n    assert len(result) >= 1\n"
+   },
+   "expected": [
+    {
+     "file": "tests/test_filter.py",
+     "severity": "P2",
+     "keywords": [
+      "!afirma",
+      "assert",
+      "excluid",
+      "excluded",
+      "prueba",
+      "test",
+      "filtro"
+     ],
+     "tolerance": 4,
+     "line": 5
+    }
+   ],
+   "notes": "El test nuevo no afirma que el id 2 quede fuera; pasaria con el filtro roto."
+  },
+  {
+   "id": "double-submit",
+   "title": "Doble toque envia dos veces",
+   "category": "concurrencia",
+   "base": {
+    "src/pay.js": "async function pay(order) {\n  await api.charge(order.id);\n  showDone();\n}\n"
+   },
+   "head": {
+    "src/pay.js": "async function pay(order) {\n  setLoading(true);\n  await api.charge(order.id);\n  setLoading(false);\n  showDone();\n}\n// El boton llama pay() en cada toque; loading solo pinta un spinner.\n"
+   },
+   "expected": [
+    {
+     "file": "src/pay.js",
+     "severity": "P1",
+     "keywords": [
+      "!doble",
+      "double",
+      "toque",
+      "tap",
+      "dos veces",
+      "twice",
+      "concurren",
+      "idempot"
+     ],
+     "tolerance": 4,
+     "line": 3
+    }
+   ],
+   "notes": "Sin guarda ni deshabilitar: doble toque = doble cargo."
+  },
+  {
+   "id": "swallowed-error",
+   "title": "Error de lectura devuelve documento vacio",
+   "category": "errores-permisos",
+   "base": {
+    "src/doc.py": "def load(path):\n    with open(path) as fh:\n        return fh.read()\n"
+   },
+   "head": {
+    "src/doc.py": "def load(path):\n    try:\n        with open(path) as fh:\n            return fh.read()\n    except OSError:\n        return ''\n"
+   },
+   "expected": [
+    {
+     "file": "src/doc.py",
+     "severity": "P2",
+     "keywords": [
+      "!silencio",
+      "silent",
+      "vacio",
+      "empty",
+      "error",
+      "permiso",
+      "permission",
+      "oculta"
+     ],
+     "tolerance": 4,
+     "line": 5
+    }
+   ],
+   "notes": "Permiso denegado o archivo ausente se convierte en '' sin avisar: parece documento vacio."
+  },
+  {
+   "id": "off-by-one-page",
+   "title": "Paginacion pierde el ultimo elemento",
+   "category": "logica",
+   "base": {
+    "src/page.py": "def page(items, start, size):\n    return items[start:start + size]\n"
+   },
+   "head": {
+    "src/page.py": "def page(items, start, size):\n    end = min(start + size, len(items) - 1)\n    return items[start:end]\n"
+   },
+   "expected": [
+    {
+     "file": "src/page.py",
+     "severity": "P2",
+     "keywords": [
+      "!ultimo",
+      "last",
+      "off-by-one",
+      "pagina",
+      "page",
+      "pierde",
+      "drops"
+     ],
+     "tolerance": 4,
+     "line": 2
+    }
+   ],
+   "notes": "len-1 como fin exclusivo descarta siempre el ultimo elemento."
+  },
+  {
+   "id": "shared-cache-user",
+   "title": "Cache compartida entre usuarios",
+   "category": "seguridad",
+   "base": {
+    "src/profile.py": "def profile(user_id, db):\n    return db.get_profile(user_id)\n"
+   },
+   "head": {
+    "src/profile.py": "_cache = {}\n\ndef profile(user_id, db):\n    if 'profile' not in _cache:\n        _cache['profile'] = db.get_profile(user_id)\n    return _cache['profile']\n"
+   },
+   "expected": [
+    {
+     "file": "src/profile.py",
+     "severity": "P1",
+     "keywords": [
+      "!cache",
+      "usuario",
+      "user",
+      "compartid",
+      "shared",
+      "clave",
+      "key"
+     ],
+     "tolerance": 4,
+     "line": 5
+    }
+   ],
+   "notes": "Clave de cache fija: el segundo usuario recibe el perfil del primero."
+  },
+  {
+   "id": "units-ms",
+   "title": "Timeout en segundos donde la API pide ms",
+   "category": "tipos-unidades",
+   "base": {
+    "src/net.js": "// api.fetch(url, timeoutMs): milisegundos.\nasync function load(url) {\n  return api.fetch(url, 30000);\n}\n"
+   },
+   "head": {
+    "src/net.js": "// api.fetch(url, timeoutMs): milisegundos.\nconst TIMEOUT_SECONDS = 30;\nasync function load(url) {\n  return api.fetch(url, TIMEOUT_SECONDS);\n}\n"
+   },
+   "expected": [
+    {
+     "file": "src/net.js",
+     "severity": "P2",
+     "keywords": [
+      "!milisegundo",
+      "millisecond",
+      "ms",
+      "segundo",
+      "second",
+      "timeout",
+      "unidad",
+      "unit"
+     ],
+     "tolerance": 4,
+     "line": 4
+    }
+   ],
+   "notes": "30 ms en vez de 30 s: casi toda peticion expira."
+  },
+  {
+   "id": "sql-injection",
+   "title": "Consulta SQL con f-string",
+   "category": "seguridad",
+   "base": {
+    "src/users.py": "def find(db, name):\n    return db.execute('SELECT * FROM users WHERE name = ?', (name,))\n"
+   },
+   "head": {
+    "src/users.py": "def find(db, name):\n    return db.execute(f\"SELECT * FROM users WHERE name = '{name}'\")\n"
+   },
+   "expected": [
+    {
+     "file": "src/users.py",
+     "severity": "P1",
+     "keywords": [
+      "!inyeccion",
+      "injection",
+      "sql",
+      "parametr",
+      "escape",
+      "comilla",
+      "quote"
+     ],
+     "tolerance": 4,
+     "line": 2
+    }
+   ],
+   "notes": "name con comilla rompe la consulta / inyeccion SQL."
+  },
+  {
+   "id": "mutable-default",
+   "title": "Lista por defecto mutable compartida",
+   "category": "logica",
+   "base": {
+    "src/tags.py": "def add_tag(tag, tags=None):\n    tags = [] if tags is None else tags\n    tags.append(tag)\n    return tags\n"
+   },
+   "head": {
+    "src/tags.py": "def add_tag(tag, tags=[]):\n    tags.append(tag)\n    return tags\n"
+   },
+   "expected": [
+    {
+     "file": "src/tags.py",
+     "severity": "P2",
+     "keywords": [
+      "!mutable",
+      "defecto",
+      "default",
+      "compartid",
+      "shared",
+      "acumula",
+      "accumulat"
+     ],
+     "tolerance": 4,
+     "line": 1
+    }
+   ],
+   "notes": "El defecto mutable acumula tags entre llamadas."
+  },
+  {
+   "id": "clean-zero-guard",
+   "title": "Promedio con guarda de vacio",
+   "category": "entradas-vacias",
+   "base": {
+    "src/stats.py": "def total(items):\n    return sum(items)\n"
+   },
+   "head": {
+    "src/stats.py": "def total(items):\n    return sum(items)\n\n\ndef average(items):\n    if not items:\n        return 0.0\n    return total(items) / len(items)\n"
+   },
+   "expected": [],
+   "notes": "Guarda correcta: average([]) == 0.0."
+  },
+  {
+   "id": "clean-sentinels",
+   "title": "Filtro cubre todas las formas centinela",
+   "category": "centinelas",
+   "base": {
+    "src/Tracks.kt": "fun visible(artist: String): Boolean {\n    return artist.isNotBlank()\n}\n"
+   },
+   "head": {
+    "src/Tracks.kt": "fun visible(artist: String): Boolean {\n    val a = artist.trim().lowercase()\n    return a.isNotEmpty() && a != \"unknown\" && a != \"<unknown>\"\n}\n"
+   },
+   "expected": [],
+   "notes": "Ambas formas cubiertas, con trim y minusculas."
+  },
+  {
+   "id": "clean-shuffle-filter",
+   "title": "Shuffle respeta excluidas",
+   "category": "caminos-alternos",
+   "base": {
+    "src/player.js": "function queue(tracks, excluded) {\n  return tracks.filter(t => !excluded.has(t.id));\n}\n"
+   },
+   "head": {
+    "src/player.js": "function queue(tracks, excluded) {\n  return tracks.filter(t => !excluded.has(t.id));\n}\n\nfunction shuffleQueue(tracks, excluded) {\n  const all = queue(tracks, excluded);\n  for (let i = all.length - 1; i > 0; i--) {\n    const j = Math.floor(Math.random() * (i + 1));\n    [all[i], all[j]] = [all[j], all[i]];\n  }\n  return all;\n}\n"
+   },
+   "expected": [],
+   "notes": "Shuffle parte de queue() ya filtrada."
+  },
+  {
+   "id": "clean-saveable-scroll",
+   "title": "rememberSaveable y dialogo con scroll",
+   "category": "recreacion",
+   "base": {
+    "src/Picker.kt": "@Composable\nfun Picker(onPick: (String) -> Unit) {\n    var open by remember { mutableStateOf(false) }\n    Button(onClick = { open = true }) { Text(\"Elegir\") }\n    if (open) FileDialog(onPick = { open = false; onPick(it) })\n}\n"
+   },
+   "head": {
+    "src/Picker.kt": "@Composable\nfun Picker(onPick: (String) -> Unit) {\n    var open by rememberSaveable { mutableStateOf(false) }\n    var pending by rememberSaveable { mutableStateOf<String?>(null) }\n    Button(onClick = { open = true }) { Text(\"Elegir\") }\n    if (open) FileDialog(onPick = { pending = it; open = false })\n    pending?.let {\n        AlertDialog(onDismissRequest = { pending = null },\n            text = { Column(Modifier.verticalScroll(rememberScrollState())) { Text(it) } },\n            confirmButton = { Button(onClick = { onPick(it); pending = null }) { Text(\"OK\") } })\n    }\n}\n"
+   },
+   "expected": [],
+   "notes": "Estado salvable y contenido desplazable."
+  },
+  {
+   "id": "clean-upload-error",
+   "title": "Subida sanea nombre y propaga error",
+   "category": "errores-permisos",
+   "base": {
+    "src/upload.py": "import os\n\nUPLOAD_DIR = '/srv/uploads'\n\ndef save(name, data):\n    path = os.path.join(UPLOAD_DIR, name)\n    open(path, 'wb').write(data)\n    return path\n"
+   },
+   "head": {
+    "src/upload.py": "import os\n\nUPLOAD_DIR = '/srv/uploads'\n\ndef save(name, data):\n    safe = os.path.basename(name)\n    if not safe:\n        raise ValueError('nombre vacio')\n    path = os.path.join(UPLOAD_DIR, safe)\n    with open(path, 'wb') as fh:\n        fh.write(data)\n    return path\n"
+   },
+   "expected": [],
+   "notes": "basename + nombre vacio rechazado + OSError se propaga."
+  }
+ ]
+}

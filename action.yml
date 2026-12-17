@@ -1,8 +1,7 @@
 name: revisor-pr
 description: >-
-  Revision de codigo pre-PR gratuita y BYOK: dos IA independientes
-  revisan el diff con contexto del repo, checklist de bordes y
-  refutacion cruzada. Hallazgos falsables P1/P2/P3 en JSON.
+  Revision pre-PR gratuita BYOK: dos IA con refutacion cruzada y
+  hallazgos falsables P1/P2/P3 en JSON. Una clave basta.
 author: Alain314159
 branding:
   icon: eye
@@ -15,11 +14,14 @@ inputs:
     description: "Ref a revisar"
     default: HEAD
   reviewers:
-    description: >-
-      Proveedores separados por coma: gemini, glm, openrouter, openai, mistral, cohere, together, fireworks, cerebras, sambanova, nvidia, huggingface, xai, perplexity, ollama, azure, bedrock,
-      anthropic, deepseek, groq, generic. Cada uno necesita su API key
-      en secrets (ver README). Con dos o mas hay refutacion cruzada.
-    default: gemini,glm
+    description: >
+      auto (defecto): detecta que API keys hay en secrets y usa hasta
+      dos proveedores; una sola clave basta. O lista separada por coma:
+      gemini, glm, openrouter, openai, mistral, cohere, together,
+      fireworks, cerebras, sambanova, nvidia, huggingface, xai,
+      perplexity, ollama, azure, bedrock, anthropic, deepseek, groq,
+      generic. Con dos o mas hay refutacion cruzada.
+    default: auto
   fail-on:
     description: "Severidades que hacen fallar el job (vacio = nunca)"
     default: P1,P2
